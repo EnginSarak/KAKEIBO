@@ -125,7 +125,7 @@ export default async function handler(req, res) {
     } catch (error) {
       void error;
     }
-    const vorlage = templates[lang];
+    const vorlage = templates.reset[lang];
     if (!vorlage) {
       if (debugAllowed(req)) return res.status(200).json({ schritte, fehler: 'Vorlage fehlt' });
       return done();
