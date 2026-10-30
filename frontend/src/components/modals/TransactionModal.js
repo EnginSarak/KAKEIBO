@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from "react";
-import { motion } from "framer-motion";
+import { motion, AnimatePresence } from "framer-motion";
 import { X, Minus, Plus, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../ui/dialog";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
+import { Switch } from "../ui/switch";
 import {
   Select,
   SelectContent,
@@ -47,6 +48,7 @@ export function TransactionModal({ open, onOpenChange, transaction = null, defau
   const [name, setName] = useState("");
   const [budgetId, setBudgetId] = useState("");
   const [accountId, setAccountId] = useState("");
+  const [isSalary, setIsSalary] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -58,12 +60,14 @@ export function TransactionModal({ open, onOpenChange, transaction = null, defau
         setName(transaction.name === "..." ? "" : transaction.name);
         setBudgetId(transaction.budget_id || "none");
         setAccountId(transaction.account_id);
+        setIsSalary(transaction.isSalary === true);
       } else {
         setType("expense");
         setAmountValue(0);
         setName("");
         setBudgetId(lockedBudgetId || "none");
         setAccountId(defaultAccountId || (accounts.length > 0 ? accounts[0].id : ""));
+        setIsSalary(false);
       }
     }
   }, [open, transaction, defaultAccountId, lockedBudgetId, accounts]);
@@ -86,6 +90,7 @@ export function TransactionModal({ open, onOpenChange, transaction = null, defau
       name: name || "...",
       budget_id: budgetId === "none" ? null : budgetId,
       account_id: accountId,
+      isSalary: type === "income" && isSalary,
       ...(transaction?.needsReview ? { needsReview: false } : {}),
     };
 
@@ -224,6 +229,34 @@ export function TransactionModal({ open, onOpenChange, transaction = null, defau
                 </Select>
               </div>
             )}
+
+            <AnimatePresence initial={false}>
+              {type === "income" && (
+                <motion.div
+                  key="salary"
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: "auto", opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ type: "spring", stiffness: 500, damping: 45 }}
+                  style={{ marginTop: 0 }}
+                  className="overflow-hidden"
+                >
+                  <div className="pt-6 pb-1">
+                    <div className="flex h-12 items-center justify-between rounded-md border border-input px-3 shadow-sm">
+                      <Label htmlFor="transaction-salary" className="text-base font-normal md:text-sm">
+                        {t.salary}
+                      </Label>
+                      <Switch
+                        id="transaction-salary"
+                        checked={isSalary}
+                        onCheckedChange={setIsSalary}
+                        data-testid="transaction-salary-switch"
+                      />
+                    </div>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
           
           <div className="flex gap-3">

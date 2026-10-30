@@ -8,7 +8,7 @@
 
 # KAKEIBO
 
-**Version 1.1.1**
+**Version 1.2.0**
 
 *A personal budgeting app inspired by the Japanese Kakeibo method,<br/>for dividing your money up before you spend it*
 
@@ -18,7 +18,7 @@
 ![Firebase](https://img.shields.io/badge/Firebase-Auth%20%2B%20Firestore-FFCA28?logo=firebase&logoColor=black)
 ![Tailwind](https://img.shields.io/badge/Tailwind-3-06B6D4?logo=tailwindcss&logoColor=white)
 ![Vercel](https://img.shields.io/badge/Deployed%20on-Vercel-000000?logo=vercel&logoColor=white)
-![Version](https://img.shields.io/badge/version-1.1.0-4C8EDA)
+![Version](https://img.shields.io/badge/version-1.2.0-4C8EDA)
 ![Status](https://img.shields.io/badge/status-Active-brightgreen)
 
 **[kakeibo.enginsarak.com](https://kakeibo.enginsarak.com)**
@@ -35,6 +35,7 @@
   - [Accounts](#accounts)
   - [Budgets](#budgets)
   - [Intervals and Resets](#intervals-and-resets)
+  - [Payday](#payday)
   - [Transactions](#transactions)
   - [Untagged Transactions](#untagged-transactions)
   - [Transaction History](#transaction-history)
@@ -113,11 +114,26 @@ Budgets can be reordered by dragging them in edit mode, so the ones you check mo
 
 ### Intervals and Resets
 
-Every budget runs on an interval, set when you create it along with a start date: daily, weekly, monthly, quarterly, yearly, or none for a one-time budget that never resets.
+Every budget runs on an interval, set when you create it along with a start date: daily, weekly, monthly, on payday, quarterly, yearly, or none for a one-time budget that never resets.
 
 When an interval passes, the app handles it by itself the next time you open it, including several intervals at once if you have not opened the app for a while. An expense budget starts over at its full amount. An accumulating budget adds its amount again, so a monthly saving of 100 stands at 300 after three months, minus whatever you took out of it.
 
-Picking "None" turns off the start date field, since a one-time budget has nothing to reset to.
+Picking "None" or "On payday" turns off the start date field, since neither of them follows the calendar.
+
+Changing the interval of an existing budget only affects what comes next. The new interval counts from the moment you save, so time that passed under the old one is not filled in again and earlier periods stay as they were.
+
+---
+
+### Payday
+
+A budget set to "On payday" ignores the calendar and starts its next period when your salary comes in, whether that is on the 30th, the 31st or a day early because the 31st falls on a weekend. Weekly, monthly and all other budgets keep running on their own dates and are not touched by a salary.
+
+An income becomes your salary with the "Salary" switch in the transaction form, which only shows up for income. As soon as it is saved, every payday budget is filled once:
+
+- An expense budget starts over at its full amount, and what was left goes to the remainder you can redistribute.
+- An accumulating budget adds its amount once.
+
+A salary only counts if it came in after the budget was last filled. Marking an older income as salary later on changes nothing, and a salary the bank first only sets aside and books a few days later fills the budgets once, not twice. A salary that arrived before you switched a budget to "On payday" still counts as long as the budget has not been filled since, so it makes no difference whether you mark the salary or switch the budget first.
 
 ---
 
@@ -130,6 +146,7 @@ A transaction is a single expense or income entry. It carries:
 - **Name**, a short description
 - **Account**, which account the money moves through
 - **Budget**, optional, which budget it counts against
+- **Salary**, a switch shown for income, which marks it as your pay for budgets that start over on [payday](#payday)
 - **Date**
 
 Assigning a transaction to a budget is what makes it count. An expense reduces what is left in that budget, and an income adds to it. Because income is not capped, a budget can end up holding more than its own amount, which is what you want when money comes back in.
@@ -210,6 +227,19 @@ Data belonging to an account is stored per user and is only readable by that use
 ---
 
 ## Changelog
+
+### 1.2.0 (2026-10-30)
+
+#### Added
+- Budgets can start over when your salary comes in instead of on a fixed date. Mark an
+  income as salary and every budget set to "On payday" is filled once for it, while weekly,
+  monthly and other budgets keep their own dates.
+
+#### Fixed
+- Changing a budget's interval counted the time already passed under the old interval and
+  could fill the budget several times at once. The new interval now starts when it is saved.
+
+---
 
 ### 1.1.1 (2026-10-03)
 

@@ -5,6 +5,7 @@ import {
   subscribeToAccounts,
   subscribeToBudgets,
   subscribeToTransactions,
+  subscribeToSalaries,
   createAccount as dbCreateAccount,
   updateAccount as dbUpdateAccount,
   deleteAccount as dbDeleteAccount,
@@ -22,7 +23,6 @@ import {
   transactionDeleteDeltas,
   redistributeRemainder as dbRedistributeRemainder,
   persistBudgetReset as dbPersistBudgetReset,
-  updateBudgetCarryover as dbUpdateBudgetCarryover,
   subscribeToBankConnections,
   addBankConnection as dbAddBankConnection,
   saveBankConnection as dbSaveBankConnection,
@@ -138,7 +138,15 @@ const toFirestoreTransaction = (data) => ({
   accountId: data.account_id || data.accountId || '',
   date: data.date || new Date().toISOString(),
   ...(data.needsReview !== undefined ? { needsReview: Boolean(data.needsReview) } : {}),
+  ...(data.isSalary !== undefined ? { isSalary: Boolean(data.isSalary) } : {}),
 });
+
+const latestSalaryOf = (transactions) => transactions
+  .filter((tx) => tx.isSalary === true && tx.transaction_type === 'income')
+  .reduce((latest, tx) => {
+    const time = Date.parse(tx.date || '');
+    return Number.isFinite(time) && time > latest.time ? { id: tx.id, time } : latest;
+  }, { id: '', time: 0 });
 
 export function AppProvider({ children }) {
   const [user, setUser] = useState(null);
@@ -170,6 +178,7 @@ export function AppProvider({ children }) {
   const [accounts, setAccounts] = useState([]);
   const [budgets, setBudgets] = useState([]);
   const [transactions, setTransactions] = useState([]);
+  const [salaries, setSalaries] = useState([]);
   const [loading, setLoading] = useState(true);
   const [bankConnections, setBankConnections] = useState([]);
   const [bankSyncing, setBankSyncing] = useState(false);
@@ -298,7 +307,8 @@ export function AppProvider({ children }) {
     const unsubAccounts = subscribeToAccounts(user.uid, (data) => setAccounts(data));
     const unsubBudgets = subscribeToBudgets(user.uid, (data) => setBudgets(data.map(mapBudget)));
     const unsubTransactions = subscribeToTransactions(user.uid, (data) => setTransactions(data.map(mapTransaction)));
-    return () => { unsubAccounts(); unsubBudgets(); unsubTransactions(); };
+    const unsubSalaries = subscribeToSalaries(user.uid, (data) => setSalaries(data.map(mapTransaction)));
+    return () => { unsubAccounts(); unsubBudgets(); unsubTransactions(); unsubSalaries(); setSalaries([]); };
   }, [user, isDemo]);
   useEffect(() => {
     if (!bankSyncAvailable) { setBankConnections([]); return; }
@@ -341,6 +351,7 @@ export function AppProvider({ children }) {
       setAccounts([]);
       setBudgets([]);
       setTransactions([]);
+      setSalaries([]);
     } catch (error) { console.error('Logout error:', error); }
   }, []);
 
@@ -433,21 +444,25 @@ export function AppProvider({ children }) {
   }, [isDemo, user, budgets]);
 
   const updateBudget = useCallback(async (id, data) => {
+    const current = budgets.find((b) => b.id === id);
+    const restartsInterval = Boolean(current && data.interval && data.interval !== current.interval && data.interval !== 'salary');
+    const lastReset = new Date().toISOString();
+    const carriedOver = data.carried_over !== undefined ? Number(data.carried_over) || 0 : undefined;
     if (isDemo) {
-      setBudgets((prev) => prev.map((b) => b.id === id ? { ...b, ...data } : b));
+      setBudgets((prev) => prev.map((b) => b.id === id ? {
+        ...b,
+        ...data,
+        ...(carriedOver !== undefined ? { carried_over: carriedOver } : {}),
+        ...(restartsInterval ? { last_reset: lastReset } : {}),
+      } : b));
     } else {
-      await dbUpdateBudget(user.uid, id, toFirestoreBudget(data));
+      await dbUpdateBudget(user.uid, id, {
+        ...toFirestoreBudget(data),
+        ...(carriedOver !== undefined ? { carriedOver } : {}),
+        ...(restartsInterval ? { lastReset } : {}),
+      });
     }
-  }, [isDemo, user]);
-
-  const setBudgetCarryover = useCallback(async (id, carriedOver) => {
-    const value = Number(carriedOver) || 0;
-    if (isDemo) {
-      setBudgets((prev) => prev.map((b) => b.id === id ? { ...b, carried_over: value } : b));
-    } else {
-      await dbUpdateBudgetCarryover(user.uid, id, value);
-    }
-  }, [isDemo, user]);
+  }, [isDemo, user, budgets]);
 
   const deleteBudget = useCallback(async (id) => {
     if (isDemo) {
@@ -525,6 +540,7 @@ export function AppProvider({ children }) {
         account_id: data.account_id || data.accountId || '',
         budget_id: data.budget_id !== undefined ? data.budget_id : (data.budgetId || null),
         date: data.date || now,
+        isSalary: Boolean(data.isSalary),
       };
 
       setTransactions((prev) => [newTransaction, ...prev]);
@@ -862,6 +878,7 @@ export function AppProvider({ children }) {
       await dbRedistributeRemainder(user.uid, sourceBudgetId, distributions);
     }
   }, [isDemo, user, budgets]);
+  const { id: latestSalaryId, time: latestSalaryTime } = latestSalaryOf(isDemo ? transactions : salaries);
   useEffect(() => {
     if (loading || authLoading) return;
 
@@ -875,6 +892,9 @@ export function AppProvider({ children }) {
       if (budget.budget_type !== 'expense' && budget.budget_type !== 'accumulating') return 0;
       const startDate = budget.start_date ? new Date(budget.start_date) : null;
       const lastReset = budget.last_reset ? new Date(budget.last_reset) : null;
+      if (budget.interval === 'salary') {
+        return lastReset && latestSalaryTime > lastReset.getTime() && latestSalaryId !== budget.salaryRef ? 1 : 0;
+      }
       if (!startDate) return 0;
       const since = lastReset || startDate;
       const elapsed = now - since;
@@ -889,6 +909,12 @@ export function AppProvider({ children }) {
       }
     };
 
+    const resetTime = (budget) => (
+      budget.interval === 'salary' && latestSalaryTime > now.getTime()
+        ? new Date(latestSalaryTime).toISOString()
+        : nowIso
+    );
+
     const budgetsToReset = budgets.filter((b) => periodsElapsed(b) > 0);
     if (budgetsToReset.length === 0) return;
 
@@ -901,7 +927,8 @@ export function AppProvider({ children }) {
         spent: 0,
         carriedOver,
         pending_remainder: (budget.pending_remainder || 0) + calculatePendingRemainder(budget),
-        lastReset: nowIso,
+        lastReset: resetTime(budget),
+        ...(budget.interval === 'salary' ? { salaryRef: latestSalaryId } : {}),
       };
     });
 
@@ -913,7 +940,8 @@ export function AppProvider({ children }) {
         spent: 0,
         carried_over: r.carriedOver,
         pending_remainder: r.pending_remainder,
-        last_reset: nowIso,
+        last_reset: r.lastReset,
+        ...(r.salaryRef ? { salaryRef: r.salaryRef } : {}),
       };
     }));
 
@@ -926,7 +954,7 @@ export function AppProvider({ children }) {
         }
       });
     }
-  }, [loading, authLoading, budgets, isDemo, user, calculatePendingRemainder]);
+  }, [loading, authLoading, budgets, isDemo, user, calculatePendingRemainder, latestSalaryId, latestSalaryTime]);
 
   const getBudgetById = useCallback((id) => budgets.find((b) => b.id === id), [budgets]);
   const getAccountById = useCallback((id) => accounts.find((a) => a.id === id), [accounts]);
@@ -942,7 +970,7 @@ export function AppProvider({ children }) {
     totalBalance, expenseBudgets, accumulatingBudgets, expenseBudgetsTotal, accumulatingBudgetsTotal,
     t, updateSettings,
     createAccount, updateAccount, deleteAccount, reorderAccounts, getAccountById,
-    createBudget, updateBudget, deleteBudget, reorderBudgets, resetBudget, getBudgetById, setBudgetCarryover,
+    createBudget, updateBudget, deleteBudget, reorderBudgets, resetBudget, getBudgetById,
     createTransaction, updateTransaction, deleteTransaction, getTransactionsForAccount, getTransactionsForBudget,
     calculatePendingRemainder, getBudgetPendingRemainder, redistributeRemainder,
     bankSyncAvailable, bankConnections, bankSyncing, bankConnecting,

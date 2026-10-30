@@ -136,11 +136,6 @@ export async function resetBudget(userId, budgetId, budget) {
   }
 }
 
-export async function updateBudgetCarryover(userId, budgetId, carriedOver) {
-  const budgetRef = doc(db, 'users', userId, 'budgets', budgetId);
-  await updateDoc(budgetRef, { carriedOver, updatedAt: serverTimestamp() });
-}
-
 export async function persistBudgetReset(userId, budgetId, resetData) {
   const budgetRef = doc(db, 'users', userId, 'budgets', budgetId);
   await updateDoc(budgetRef, {
@@ -148,6 +143,7 @@ export async function persistBudgetReset(userId, budgetId, resetData) {
     carriedOver: resetData.carriedOver,
     pending_remainder: resetData.pending_remainder,
     lastReset: resetData.lastReset,
+    ...(resetData.salaryRef ? { salaryRef: resetData.salaryRef } : {}),
     updatedAt: serverTimestamp(),
   });
 }
@@ -212,6 +208,7 @@ export async function createTransaction(userId, data) {
     budgetId: data.budgetId || null,
     accountId: data.accountId,
     date: data.date || new Date().toISOString(),
+    ...(data.isSalary ? { isSalary: true } : {}),
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
@@ -245,6 +242,14 @@ export function subscribeToTransactions(userId, callback) {
   return onSnapshot(q, (snapshot) => {
     const transactions = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
     callback(transactions);
+  });
+}
+
+export function subscribeToSalaries(userId, callback) {
+  const transactionsRef = collection(db, 'users', userId, 'transactions');
+  const q = query(transactionsRef, where('isSalary', '==', true));
+  return onSnapshot(q, (snapshot) => {
+    callback(snapshot.docs.map(d => ({ id: d.id, ...d.data() })));
   });
 }
 

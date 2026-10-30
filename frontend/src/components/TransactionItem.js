@@ -13,7 +13,8 @@ export function TransactionItem({ transaction, onClick, showBudget = true }) {
   const isExpense = transaction.transaction_type === "expense";
   const needsReview = transaction.needsReview === true;
   const isPending = transaction.bankStatus === "PDNG";
-  const subline = [isPending ? t.bankSyncPending : null, showBudget && budget ? budget.name : null]
+  const isSalary = !isExpense && transaction.isSalary === true;
+  const subline = [isPending ? t.bankSyncPending : null, isSalary ? t.salary : null, showBudget && budget ? budget.name : null]
     .filter(Boolean)
     .join(" · ");
 

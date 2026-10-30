@@ -34,7 +34,7 @@ import { toast } from "sonner";
 const dateLocales = { de, en: enUS, es, fr, it };
 
 export function BudgetModal({ open, onOpenChange, budget = null, defaultType = "expense", defaultAccountId = null }) {
-  const { t, settings, accounts, createBudget, updateBudget, deleteBudget, setBudgetCarryover } = useApp();
+  const { t, settings, accounts, createBudget, updateBudget, deleteBudget } = useApp();
 
   const isEditing = !!budget;
 
@@ -47,6 +47,7 @@ export function BudgetModal({ open, onOpenChange, budget = null, defaultType = "
   const [color, setColor] = useState(COLORS[0]);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [datePickerOpen, setDatePickerOpen] = useState(false);
+  const followsDate = interval !== "none" && interval !== "salary";
 
   useEffect(() => {
     if (open) {
@@ -84,9 +85,7 @@ export function BudgetModal({ open, onOpenChange, budget = null, defaultType = "
     };
 
     if (isEditing) {
-      updateBudget(budget.id, data);
-      const newCarryover = currentValue - amountValue + (budget.spent || 0);
-      setBudgetCarryover(budget.id, newCarryover);
+      updateBudget(budget.id, { ...data, carried_over: currentValue - amountValue + (budget.spent || 0) });
     } else {
       createBudget(data);
     }
@@ -194,6 +193,7 @@ export function BudgetModal({ open, onOpenChange, budget = null, defaultType = "
                   <SelectItem value="daily">{t.daily}</SelectItem>
                   <SelectItem value="weekly">{t.weekly}</SelectItem>
                   <SelectItem value="monthly">{t.monthly}</SelectItem>
+                  <SelectItem value="salary">{t.onPayday}</SelectItem>
                   <SelectItem value="quarterly">{t.quarterly}</SelectItem>
                   <SelectItem value="yearly">{t.yearly}</SelectItem>
                   <SelectItem value="none">{t.none}</SelectItem>
@@ -202,22 +202,22 @@ export function BudgetModal({ open, onOpenChange, budget = null, defaultType = "
             </div>
 
             <div className="space-y-2">
-              <Label className={cn(interval === "none" && "text-muted-foreground")}>{t.startDate}</Label>
+              <Label className={cn(!followsDate && "text-muted-foreground")}>{t.startDate}</Label>
               <Popover open={datePickerOpen} onOpenChange={setDatePickerOpen} modal={true}>
                 <PopoverTrigger asChild>
                   <Button
                     type="button"
                     variant="outline"
-                    disabled={interval === "none"}
+                    disabled={!followsDate}
                     className={cn(
                       "w-full h-12 justify-start text-left font-normal",
-                      interval === "none" && "opacity-50 cursor-not-allowed bg-muted"
+                      !followsDate && "opacity-50 cursor-not-allowed bg-muted"
                     )}
-                    onClick={() => interval !== "none" && setDatePickerOpen(true)}
+                    onClick={() => followsDate && setDatePickerOpen(true)}
                     data-testid="budget-date-trigger"
                   >
                     <CalendarIcon className="mr-2 h-4 w-4" />
-                    {interval === "none" ? "-" : startDate ? format(startDate, "PPP", { locale }) : t.startDate}
+                    {!followsDate ? "-" : startDate ? format(startDate, "PPP", { locale }) : t.startDate}
                   </Button>
                 </PopoverTrigger>
                 <PopoverContent className="w-auto p-0 z-[100]" align="start" side="bottom" sideOffset={4}>
