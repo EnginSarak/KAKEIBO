@@ -1,6 +1,6 @@
 import React from "react";
 import { motion } from "framer-motion";
-import { ArrowDownLeft, ArrowUpRight } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, ArrowLeftRight } from "lucide-react";
 import { cn, getInitials } from "../lib/utils";
 import { transactionLabel } from "../lib/bank";
 import { formatCurrency } from "../lib/currency";
@@ -8,15 +8,24 @@ import { useApp } from "../context/AppContext";
 import { AnimatedNumber } from "./AnimatedNumber";
 
 export function TransactionItem({ transaction, onClick, showBudget = true }) {
-  const { settings, getBudgetById, t } = useApp();
-  const budget = transaction.budget_id ? getBudgetById(transaction.budget_id) : null;
+  const { settings, getBudgetById, getAccountById, t } = useApp();
+  const isTransfer = transaction.transaction_type === "transfer";
+  const budget = !isTransfer && transaction.budget_id ? getBudgetById(transaction.budget_id) : null;
   const isExpense = transaction.transaction_type === "expense";
   const needsReview = transaction.needsReview === true;
   const isPending = transaction.bankStatus === "PDNG";
-  const isSalary = !isExpense && transaction.isSalary === true;
-  const subline = [isPending ? t.bankSyncPending : null, isSalary ? t.salary : null, showBudget && budget ? budget.name : null]
-    .filter(Boolean)
-    .join(" · ");
+  const isSalary = transaction.transaction_type === "income" && transaction.isSalary === true;
+  const route = isTransfer
+    ? `${getAccountById(transaction.account_id)?.name || "?"} → ${getAccountById(transaction.to_account_id)?.name || "?"}`
+    : null;
+  const label = transactionLabel(transaction, t);
+  const hasName = label !== "...";
+  const title = isTransfer && !hasName ? route : label;
+  const subline = isTransfer
+    ? (hasName ? route : t.transfer)
+    : [isPending ? t.bankSyncPending : null, isSalary ? t.salary : null, showBudget && budget ? budget.name : null]
+      .filter(Boolean)
+      .join(" · ");
 
   return (
     <motion.div
@@ -37,14 +46,25 @@ export function TransactionItem({ transaction, onClick, showBudget = true }) {
           transition={{ type: "spring", stiffness: 380, damping: 18 }}
           className={cn(
             "w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0",
-            isExpense
-              ? "bg-destructive/10 text-destructive"
-              : "bg-success/10 text-success"
+            isTransfer
+              ? "bg-primary/10 text-primary"
+              : isExpense
+                ? "bg-destructive/10 text-destructive"
+                : "bg-success/10 text-success"
           )}
           style={budget?.color ? { backgroundColor: budget.color + '22', color: budget.color } : undefined}
         >
           {budget ? (
             <span className="font-bold text-sm">{getInitials(budget.name)}</span>
+          ) : isTransfer ? (
+            <motion.span
+              initial={{ x: -5, opacity: 0 }}
+              whileInView={{ x: 0, opacity: 1 }}
+              viewport={{ once: true, amount: 0.8 }}
+              transition={{ type: "spring", stiffness: 300, damping: 15, delay: 0.08 }}
+            >
+              <ArrowLeftRight className="w-5 h-5" />
+            </motion.span>
           ) : isExpense ? (
             <motion.span
               initial={{ x: 5, y: -5, opacity: 0 }}
@@ -77,7 +97,7 @@ export function TransactionItem({ transaction, onClick, showBudget = true }) {
 
       <div className="flex-1 min-w-0">
         <p className="font-medium text-foreground truncate" data-testid={`transaction-name-${transaction.id}`}>
-          {transactionLabel(transaction, t)}
+          {title}
         </p>
         {subline && (
           <p className="text-xs text-muted-foreground truncate">
@@ -90,11 +110,11 @@ export function TransactionItem({ transaction, onClick, showBudget = true }) {
         <p
           className={cn(
             "font-semibold tabular-nums",
-            isExpense ? "text-destructive" : "text-success"
+            isTransfer ? "text-foreground" : isExpense ? "text-destructive" : "text-success"
           )}
           data-testid={`transaction-amount-${transaction.id}`}
         >
-          {isExpense ? "-" : "+"}
+          {isTransfer ? "" : isExpense ? "-" : "+"}
           <AnimatedNumber
             value={transaction.amount}
             from={0}

@@ -100,6 +100,7 @@ const mapTransaction = (tx) => ({
   transaction_type: tx.transactionType || tx.transaction_type || 'expense',
   account_id: tx.accountId || tx.account_id || '',
   budget_id: tx.budgetId !== undefined ? tx.budgetId : (tx.budget_id || null),
+  to_account_id: tx.toAccountId || tx.to_account_id || null,
 });
 
 const ensureSnakeCaseTransaction = (tx) => ({
@@ -107,6 +108,7 @@ const ensureSnakeCaseTransaction = (tx) => ({
   transaction_type: tx.transaction_type !== undefined ? tx.transaction_type : (tx.transactionType || 'expense'),
   account_id: tx.account_id !== undefined ? tx.account_id : (tx.accountId || ''),
   budget_id: tx.budget_id !== undefined ? tx.budget_id : (tx.budgetId || null),
+  to_account_id: tx.to_account_id !== undefined ? tx.to_account_id : (tx.toAccountId || null),
 });
 
 const ensureSnakeCaseBudget = (b) => ({
@@ -130,16 +132,21 @@ const toFirestoreBudget = (data) => ({
   accountId: data.account_id || data.accountId || '',
 });
 
-const toFirestoreTransaction = (data) => ({
-  amount: data.amount,
-  transactionType: data.transaction_type || data.transactionType || 'expense',
-  name: data.name || '...',
-  budgetId: data.budget_id !== undefined ? data.budget_id : (data.budgetId || null),
-  accountId: data.account_id || data.accountId || '',
-  date: data.date || new Date().toISOString(),
-  ...(data.needsReview !== undefined ? { needsReview: Boolean(data.needsReview) } : {}),
-  ...(data.isSalary !== undefined ? { isSalary: Boolean(data.isSalary) } : {}),
-});
+const toFirestoreTransaction = (data) => {
+  const transactionType = data.transaction_type || data.transactionType || 'expense';
+  return {
+    amount: data.amount,
+    transactionType,
+    name: data.name || '...',
+    ...(transactionType === 'transfer'
+      ? { toAccountId: data.to_account_id || data.toAccountId || '' }
+      : { budgetId: data.budget_id !== undefined ? data.budget_id : (data.budgetId || null) }),
+    accountId: data.account_id || data.accountId || '',
+    date: data.date || new Date().toISOString(),
+    ...(data.needsReview !== undefined ? { needsReview: Boolean(data.needsReview) } : {}),
+    ...(data.isSalary !== undefined ? { isSalary: Boolean(data.isSalary) } : {}),
+  };
+};
 
 const latestSalaryOf = (transactions) => transactions
   .filter((tx) => tx.isSalary === true && tx.transaction_type === 'income')
@@ -398,7 +405,7 @@ export function AppProvider({ children }) {
     if (isDemo) {
       setAccounts((prev) => prev.filter((acc) => acc.id !== id));
       setBudgets((prev) => prev.filter((b) => b.account_id !== id));
-      setTransactions((prev) => prev.filter((tx) => tx.account_id !== id));
+      setTransactions((prev) => prev.filter((tx) => tx.account_id !== id && tx.to_account_id !== id));
     } else {
       await dbDeleteAccount(user.uid, id);
     }
@@ -530,34 +537,24 @@ export function AppProvider({ children }) {
         });
         return null;
       }
+      const transactionType = data.transaction_type || data.transactionType || 'expense';
+      const isTransfer = transactionType === 'transfer';
       const newTransaction = {
         id: generateId(),
         user_id: 'demo',
         amount: data.amount,
         name: data.name || '...',
         created_at: now,
-        transaction_type: data.transaction_type || data.transactionType || 'expense',
+        transaction_type: transactionType,
         account_id: data.account_id || data.accountId || '',
-        budget_id: data.budget_id !== undefined ? data.budget_id : (data.budgetId || null),
+        budget_id: isTransfer ? null : (data.budget_id !== undefined ? data.budget_id : (data.budgetId || null)),
+        to_account_id: isTransfer ? (data.to_account_id || data.toAccountId || null) : null,
         date: data.date || now,
         isSalary: Boolean(data.isSalary),
       };
 
       setTransactions((prev) => [newTransaction, ...prev]);
-
-      setAccounts((prev) => prev.map((acc) => {
-        if (acc.id !== newTransaction.account_id) return acc;
-        const change = newTransaction.transaction_type === 'expense' ? -newTransaction.amount : newTransaction.amount;
-        return { ...acc, balance: acc.balance + change };
-      }));
-
-      if (newTransaction.budget_id) {
-        setBudgets((prev) => prev.map((b) => {
-          if (b.id !== newTransaction.budget_id) return b;
-          const change = newTransaction.transaction_type === 'expense' ? newTransaction.amount : -newTransaction.amount;
-          return { ...b, spent: (b.spent || 0) + change };
-        }));
-      }
+      applyLedgerDeltas(transactionCreateDeltas(toFirestoreTransaction(newTransaction)));
       return newTransaction;
     } else {
       const payload = toFirestoreTransaction(data);
@@ -570,31 +567,8 @@ export function AppProvider({ children }) {
     const oldTx = oldTxOverride || transactions.find((tx) => tx.id === id);
     if (!oldTx) { console.warn('updateTransaction: tx not found', id); return; }
     if (isDemo) {
-      setAccounts((prev) => prev.map((acc) => {
-        if (acc.id !== oldTx.account_id) return acc;
-        const revert = oldTx.transaction_type === 'expense' ? oldTx.amount : -oldTx.amount;
-        return { ...acc, balance: acc.balance + revert };
-      }));
-      if (oldTx.budget_id) {
-        setBudgets((prev) => prev.map((b) => {
-          if (b.id !== oldTx.budget_id) return b;
-          const revert = oldTx.transaction_type === 'expense' ? -oldTx.amount : oldTx.amount;
-          return { ...b, spent: (b.spent || 0) + revert };
-        }));
-      }
       const newTx = { ...oldTx, ...data };
-      setAccounts((prev) => prev.map((acc) => {
-        if (acc.id !== newTx.account_id) return acc;
-        const change = newTx.transaction_type === 'expense' ? -newTx.amount : newTx.amount;
-        return { ...acc, balance: acc.balance + change };
-      }));
-      if (newTx.budget_id) {
-        setBudgets((prev) => prev.map((b) => {
-          if (b.id !== newTx.budget_id) return b;
-          const change = newTx.transaction_type === 'expense' ? newTx.amount : -newTx.amount;
-          return { ...b, spent: (b.spent || 0) + change };
-        }));
-      }
+      applyLedgerDeltas(transactionUpdateDeltas(toFirestoreTransaction(oldTx), toFirestoreTransaction(newTx)));
       setTransactions((prev) => prev.map((tx) => tx.id === id ? newTx : tx));
     } else {
       const oldFirestore = toFirestoreTransaction(oldTx);
@@ -607,18 +581,7 @@ export function AppProvider({ children }) {
     const tx = txOverride || transactions.find((t) => t.id === id);
     if (!tx) { console.warn('deleteTransaction: tx not found', id); return; }
     if (isDemo) {
-      setAccounts((prev) => prev.map((acc) => {
-        if (acc.id !== tx.account_id) return acc;
-        const revert = tx.transaction_type === 'expense' ? tx.amount : -tx.amount;
-        return { ...acc, balance: acc.balance + revert };
-      }));
-      if (tx.budget_id) {
-        setBudgets((prev) => prev.map((b) => {
-          if (b.id !== tx.budget_id) return b;
-          const revert = tx.transaction_type === 'expense' ? -tx.amount : tx.amount;
-          return { ...b, spent: (b.spent || 0) + revert };
-        }));
-      }
+      applyLedgerDeltas(transactionDeleteDeltas(toFirestoreTransaction(tx)));
       setTransactions((prev) => prev.filter((t) => t.id !== id));
     } else {
       const payload = toFirestoreTransaction(tx);

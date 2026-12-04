@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { X, Minus, Plus, Trash2 } from "lucide-react";
+import { Minus, Plus, ArrowLeftRight, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../ui/dialog";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -42,12 +42,15 @@ export function TransactionModal({ open, onOpenChange, transaction = null, defau
   
   const isEditing = !!transaction;
   const isFromBank = transaction?.source === "bank";
+  // Bank entries stay tied to the account the bank reported them on, and a budget view only books into that budget.
+  const canTransfer = !isFromBank && !lockedBudgetId;
   
   const [type, setType] = useState("expense");
   const [amountValue, setAmountValue] = useState(0);
   const [name, setName] = useState("");
   const [budgetId, setBudgetId] = useState("");
   const [accountId, setAccountId] = useState("");
+  const [toAccountId, setToAccountId] = useState("");
   const [isSalary, setIsSalary] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -60,6 +63,7 @@ export function TransactionModal({ open, onOpenChange, transaction = null, defau
         setName(transaction.name === "..." ? "" : transaction.name);
         setBudgetId(transaction.budget_id || "none");
         setAccountId(transaction.account_id);
+        setToAccountId(transaction.to_account_id || "");
         setIsSalary(transaction.isSalary === true);
       } else {
         setType("expense");
@@ -67,19 +71,37 @@ export function TransactionModal({ open, onOpenChange, transaction = null, defau
         setName("");
         setBudgetId(lockedBudgetId || "none");
         setAccountId(defaultAccountId || (accounts.length > 0 ? accounts[0].id : ""));
+        setToAccountId("");
         setIsSalary(false);
       }
     }
   }, [open, transaction, defaultAccountId, lockedBudgetId, accounts]);
   const availableBudgets = budgets;
-  
-  const handleSubmit = async () => {
-    if (amountValue <= 0) {
-      toast.error(t.errorOccurred);
-      return;
-    }
+  const isTransfer = type === "transfer";
+  const otherAccountId = (id) => accounts.find((acc) => acc.id !== id)?.id || "";
 
-    if (!accountId) {
+  const selectType = (key) => {
+    setType(key);
+    if (key === "transfer" && (!toAccountId || toAccountId === accountId)) {
+      setToAccountId(otherAccountId(accountId));
+    }
+  };
+
+  // Picking the account already chosen on the other side swaps the two.
+  const selectFromAccount = (id) => {
+    if (isTransfer && id === toAccountId) setToAccountId(accountId);
+    setAccountId(id);
+  };
+  const selectToAccount = (id) => {
+    if (id === accountId) setAccountId(toAccountId);
+    setToAccountId(id);
+  };
+
+  const transferReady = !isTransfer || (toAccountId && toAccountId !== accountId);
+  const canSave = amountValue > 0 && accountId && transferReady && !isSaving;
+
+  const handleSubmit = async () => {
+    if (amountValue <= 0 || !accountId || !transferReady) {
       toast.error(t.errorOccurred);
       return;
     }
@@ -88,8 +110,9 @@ export function TransactionModal({ open, onOpenChange, transaction = null, defau
       amount: amountValue,
       transaction_type: type,
       name: name || "...",
-      budget_id: budgetId === "none" ? null : budgetId,
+      budget_id: isTransfer || budgetId === "none" ? null : budgetId,
       account_id: accountId,
+      to_account_id: isTransfer ? toAccountId : null,
       isSalary: type === "income" && isSalary,
       ...(transaction?.needsReview ? { needsReview: false } : {}),
     };
@@ -143,12 +166,16 @@ export function TransactionModal({ open, onOpenChange, transaction = null, defau
               {[
                 { key: "expense", Icon: Minus, label: t.expense },
                 { key: "income", Icon: Plus, label: t.income },
+                ...(canTransfer ? [{ key: "transfer", Icon: ArrowLeftRight, label: t.transfer }] : []),
               ].map(({ key, Icon, label }) => (
                 <button
                   key={key}
                   type="button"
-                  onClick={() => setType(key)}
-                  className="relative flex-1 py-2.5 px-4 rounded-lg font-medium"
+                  onClick={() => selectType(key)}
+                  className={cn(
+                    "relative min-w-0 py-2.5 rounded-lg font-medium",
+                    canTransfer ? "flex-auto px-1 text-sm" : "flex-1 px-4"
+                  )}
                   data-testid={`transaction-type-${key}`}
                 >
                   {type === key && (
@@ -160,12 +187,13 @@ export function TransactionModal({ open, onOpenChange, transaction = null, defau
                   )}
                   <span
                     className={cn(
-                      "relative flex items-center justify-center gap-2 transition-colors",
+                      "relative flex items-center justify-center transition-colors",
+                      canTransfer ? "gap-1" : "gap-2",
                       type === key ? "text-foreground" : "text-muted-foreground"
                     )}
                   >
-                    <Icon className="w-4 h-4" />
-                    {label}
+                    <Icon className={cn("flex-shrink-0", canTransfer ? "w-3.5 h-3.5" : "w-4 h-4")} />
+                    <span className="truncate">{label}</span>
                   </span>
                 </button>
               ))}
@@ -196,8 +224,8 @@ export function TransactionModal({ open, onOpenChange, transaction = null, defau
             </div>
             
             <div className="space-y-2">
-              <Label>{t.account}</Label>
-              <Select value={accountId} onValueChange={setAccountId}>
+              <Label>{isTransfer ? t.transferFrom : t.account}</Label>
+              <Select value={accountId} onValueChange={selectFromAccount}>
                 <SelectTrigger className="h-12" data-testid="transaction-account-select">
                   <SelectValue placeholder={t.account} />
                 </SelectTrigger>
@@ -210,8 +238,32 @@ export function TransactionModal({ open, onOpenChange, transaction = null, defau
                 </SelectContent>
               </Select>
             </div>
+
+            {isTransfer && (
+              <div className="space-y-2">
+                <Label>{t.transferTo}</Label>
+                {accounts.length < 2 ? (
+                  <p className="text-sm text-muted-foreground" data-testid="transfer-needs-accounts">
+                    {t.transferNeedsTwoAccounts}
+                  </p>
+                ) : (
+                  <Select value={toAccountId} onValueChange={selectToAccount}>
+                    <SelectTrigger className="h-12" data-testid="transaction-to-account-select">
+                      <SelectValue placeholder={t.account} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {accounts.map((acc) => (
+                        <SelectItem key={acc.id} value={acc.id}>
+                          {acc.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              </div>
+            )}
             
-            {!lockedBudgetId && (
+            {!lockedBudgetId && !isTransfer && (
               <div className="space-y-2">
                 <Label>{t.selectBudget}</Label>
                 <Select value={budgetId} onValueChange={setBudgetId}>
@@ -281,7 +333,7 @@ export function TransactionModal({ open, onOpenChange, transaction = null, defau
             <Button
               className="flex-1 bg-primary hover:bg-primary/90"
               onClick={handleSubmit}
-              disabled={amountValue <= 0 || !accountId || isSaving}
+              disabled={!canSave}
               data-testid="transaction-save-btn"
             >
               {t.save}

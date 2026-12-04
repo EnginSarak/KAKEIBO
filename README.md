@@ -8,7 +8,7 @@
 
 # KAKEIBO
 
-**Version 1.2.0**
+**Version 1.3.0**
 
 *A personal budgeting app inspired by the Japanese Kakeibo method,<br/>for dividing your money up before you spend it*
 
@@ -18,7 +18,7 @@
 ![Firebase](https://img.shields.io/badge/Firebase-Auth%20%2B%20Firestore-FFCA28?logo=firebase&logoColor=black)
 ![Tailwind](https://img.shields.io/badge/Tailwind-3-06B6D4?logo=tailwindcss&logoColor=white)
 ![Vercel](https://img.shields.io/badge/Deployed%20on-Vercel-000000?logo=vercel&logoColor=white)
-![Version](https://img.shields.io/badge/version-1.2.0-4C8EDA)
+![Version](https://img.shields.io/badge/version-1.3.0-4C8EDA)
 ![Status](https://img.shields.io/badge/status-Active-brightgreen)
 
 **[kakeibo.enginsarak.com](https://kakeibo.enginsarak.com)**
@@ -37,6 +37,7 @@
   - [Intervals and Resets](#intervals-and-resets)
   - [Payday](#payday)
   - [Transactions](#transactions)
+  - [Transfers](#transfers)
   - [Untagged Transactions](#untagged-transactions)
   - [Transaction History](#transaction-history)
   - [Adjusting a Budget Directly](#adjusting-a-budget-directly)
@@ -93,7 +94,7 @@ The floating button in the bottom right opens a new transaction. If you have not
 
 An account has a name, a starting balance and a color. You can create as many as you like, for example one for a current account and one for savings. The total balance on the dashboard is the sum of all of them, and every transaction is booked against one specific account.
 
-Deleting an account also deletes the budgets and transactions belonging to it, so the app asks for confirmation first.
+Deleting an account also deletes the budgets and transactions belonging to it, including transfers to or from it, so the app asks for confirmation first.
 
 ---
 
@@ -141,7 +142,7 @@ A salary only counts if it came in after the budget was last filled. Marking an 
 
 A transaction is a single expense or income entry. It carries:
 
-- **Type**: expense or income, chosen with a toggle at the top
+- **Type**: expense, income or [transfer](#transfers), chosen with a toggle at the top
 - **Amount**, typed in naturally with the currency formatting applied as you type
 - **Name**, a short description
 - **Account**, which account the money moves through
@@ -150,6 +151,16 @@ A transaction is a single expense or income entry. It carries:
 - **Date**
 
 Assigning a transaction to a budget is what makes it count. An expense reduces what is left in that budget, and an income adds to it. Because income is not capped, a budget can end up holding more than its own amount, which is what you want when money comes back in.
+
+---
+
+### Transfers
+
+Moving money from one of your accounts to another, say from the current account to savings, is a transfer. Pick "Transfer" in the transaction form, enter the amount and choose which account it comes from and which it goes to. One entry takes the amount off the first account and puts it on the second, so there is no need for an expense on one side and a matching income on the other.
+
+A transfer does not touch any budget and leaves the total balance as it is, since the money stays yours. In the history it shows both accounts with an arrow between them and the amount without a sign. It does not appear under "Without budget", because there is nothing to assign.
+
+Editing a transfer moves the money back and books it again with the new amount or accounts, and deleting it reverses it on both sides. An existing entry can be switched between expense, income and transfer at any time. Entries that came in through Bank Sync stay tied to the account the bank reported them on and cannot be turned into a transfer.
 
 ---
 
@@ -227,6 +238,14 @@ Data belonging to an account is stored per user and is only readable by that use
 ---
 
 ## Changelog
+
+### 1.3.0 (2026-12-04)
+
+#### Added
+- Transfers between your own accounts. One entry takes the amount off one account and puts
+  it on the other, instead of booking an expense and a matching income by hand.
+
+---
 
 ### 1.2.0 (2026-10-30)
 

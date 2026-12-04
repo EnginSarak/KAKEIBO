@@ -17,6 +17,7 @@ import {
   startAfter,
   getCountFromServer,
   arrayUnion,
+  deleteField,
 } from 'firebase/firestore';
 import { db } from './firebase';
 
@@ -56,8 +57,13 @@ export async function deleteAccount(userId, accountId) {
   const budgetsSnapshot = await getDocs(query(collection(db, 'users', userId, 'budgets'), where('accountId', '==', accountId)));
   budgetsSnapshot.docs.forEach(d => batch.delete(d.ref));
 
-  const transactionsSnapshot = await getDocs(query(collection(db, 'users', userId, 'transactions'), where('accountId', '==', accountId)));
+  const transactionsRef = collection(db, 'users', userId, 'transactions');
+  const [transactionsSnapshot, transfersInSnapshot] = await Promise.all([
+    getDocs(query(transactionsRef, where('accountId', '==', accountId))),
+    getDocs(query(transactionsRef, where('toAccountId', '==', accountId))),
+  ]);
   transactionsSnapshot.docs.forEach(d => batch.delete(d.ref));
+  transfersInSnapshot.docs.forEach(d => batch.delete(d.ref));
 
   await batch.commit();
 }
@@ -200,12 +206,16 @@ export async function redistributeRemainder(userId, sourceBudgetId, distribution
 export async function createTransaction(userId, data) {
   const batch = writeBatch(db);
   const transactionsRef = collection(db, 'users', userId, 'transactions');
+  const transactionType = data.transactionType || 'expense';
 
   const transactionData = {
     amount: data.amount,
-    transactionType: data.transactionType || 'expense',
+    transactionType,
     name: data.name || '...',
-    budgetId: data.budgetId || null,
+    // A transfer has no budgetId field at all, so the "without budget" query (budgetId == null) leaves it out.
+    ...(transactionType === 'transfer'
+      ? { toAccountId: data.toAccountId }
+      : { budgetId: data.budgetId || null }),
     accountId: data.accountId,
     date: data.date || new Date().toISOString(),
     ...(data.isSalary ? { isSalary: true } : {}),
@@ -215,22 +225,7 @@ export async function createTransaction(userId, data) {
 
   const docRef = doc(transactionsRef);
   batch.set(docRef, transactionData);
-  const accountRef = doc(db, 'users', userId, 'accounts', data.accountId);
-  const accountDoc = await getDoc(accountRef);
-  if (accountDoc.exists()) {
-    const currentBalance = accountDoc.data().balance || 0;
-    const change = data.transactionType === 'expense' ? -data.amount : data.amount;
-    batch.update(accountRef, { balance: currentBalance + change, updatedAt: serverTimestamp() });
-  }
-  if (data.budgetId) {
-    const budgetRef = doc(db, 'users', userId, 'budgets', data.budgetId);
-    const budgetDoc = await getDoc(budgetRef);
-    if (budgetDoc.exists()) {
-      const currentSpent = budgetDoc.data().spent || 0;
-      const change = data.transactionType === 'expense' ? data.amount : -data.amount;
-      batch.update(budgetRef, { spent: currentSpent + change, updatedAt: serverTimestamp() });
-    }
-  }
+  await stageLedgerDeltas(batch, userId, transactionCreateDeltas(transactionData));
 
   await batch.commit();
   return { id: docRef.id, ...transactionData };
@@ -253,33 +248,36 @@ export function subscribeToSalaries(userId, callback) {
   });
 }
 
-const accountEffect = (tx) => (tx.transactionType === 'expense' ? -tx.amount : tx.amount);
-const budgetEffect = (tx) => (tx.transactionType === 'expense' ? tx.amount : -tx.amount);
-
 export function transactionUpdateDeltas(oldData, newData) {
+  const accounts = new Map();
+  const budgets = new Map();
   const add = (map, id, delta) => {
-    if (!id) return map;
+    if (!id) return;
     const next = (map.get(id) || 0) + delta;
     if (next === 0) map.delete(id);
     else map.set(id, next);
-    return map;
   };
-  const accounts = new Map();
-  add(accounts, oldData.accountId, -accountEffect(oldData));
-  add(accounts, newData.accountId, accountEffect(newData));
-
-  const budgets = new Map();
-  add(budgets, oldData.budgetId, -budgetEffect(oldData));
-  add(budgets, newData.budgetId, budgetEffect(newData));
-
+  // sign is -1 to take a transaction off the books and +1 to put it on.
+  const book = (tx, sign) => {
+    const amount = Number(tx.amount) || 0;
+    if (tx.transactionType === 'transfer') {
+      add(accounts, tx.accountId, -sign * amount);
+      add(accounts, tx.toAccountId, sign * amount);
+      return;
+    }
+    const isExpense = tx.transactionType === 'expense';
+    add(accounts, tx.accountId, sign * (isExpense ? -amount : amount));
+    add(budgets, tx.budgetId, sign * (isExpense ? amount : -amount));
+  };
+  book(oldData, -1);
+  book(newData, 1);
   return { accounts, budgets };
 }
 
 export const transactionCreateDeltas = (tx) => transactionUpdateDeltas({ ...tx, amount: 0 }, tx);
 export const transactionDeleteDeltas = (tx) => transactionUpdateDeltas(tx, { ...tx, amount: 0 });
 
-export async function updateTransaction(userId, transactionId, oldData, newData) {
-  const { accounts, budgets } = transactionUpdateDeltas(oldData, newData);
+async function stageLedgerDeltas(batch, userId, { accounts, budgets }) {
   const accountEntries = [...accounts];
   const budgetEntries = [...budgets];
 
@@ -288,7 +286,6 @@ export async function updateTransaction(userId, transactionId, oldData, newData)
     Promise.all(budgetEntries.map(([id]) => getDoc(doc(db, 'users', userId, 'budgets', id)))),
   ]);
 
-  const batch = writeBatch(db);
   accountEntries.forEach(([id, delta], i) => {
     const snap = accountDocs[i];
     if (!snap.exists()) return;
@@ -305,35 +302,25 @@ export async function updateTransaction(userId, transactionId, oldData, newData)
       updatedAt: serverTimestamp(),
     });
   });
+}
 
-  batch.update(doc(db, 'users', userId, 'transactions', transactionId), {
-    ...newData,
-    updatedAt: serverTimestamp(),
-  });
+export async function updateTransaction(userId, transactionId, oldData, newData) {
+  const batch = writeBatch(db);
+  await stageLedgerDeltas(batch, userId, transactionUpdateDeltas(oldData, newData));
+
+  const changes = { ...newData, updatedAt: serverTimestamp() };
+  const wasTransfer = oldData.transactionType === 'transfer';
+  const isTransfer = newData.transactionType === 'transfer';
+  if (isTransfer && !wasTransfer) changes.budgetId = deleteField();
+  if (wasTransfer && !isTransfer) changes.toAccountId = deleteField();
+  batch.update(doc(db, 'users', userId, 'transactions', transactionId), changes);
   await batch.commit();
 }
 
 export async function deleteTransaction(userId, transactionId, transaction) {
   const batch = writeBatch(db);
-  const transactionRef = doc(db, 'users', userId, 'transactions', transactionId);
-  const accountRef = doc(db, 'users', userId, 'accounts', transaction.accountId);
-  const accountDoc = await getDoc(accountRef);
-  if (accountDoc.exists()) {
-    const currentBalance = accountDoc.data().balance || 0;
-    const revert = transaction.transactionType === 'expense' ? transaction.amount : -transaction.amount;
-    batch.update(accountRef, { balance: currentBalance + revert, updatedAt: serverTimestamp() });
-  }
-  if (transaction.budgetId) {
-    const budgetRef = doc(db, 'users', userId, 'budgets', transaction.budgetId);
-    const budgetDoc = await getDoc(budgetRef);
-    if (budgetDoc.exists()) {
-      const currentSpent = budgetDoc.data().spent || 0;
-      const revert = transaction.transactionType === 'expense' ? -transaction.amount : transaction.amount;
-      batch.update(budgetRef, { spent: currentSpent + revert, updatedAt: serverTimestamp() });
-    }
-  }
-
-  batch.delete(transactionRef);
+  await stageLedgerDeltas(batch, userId, transactionDeleteDeltas(transaction));
+  batch.delete(doc(db, 'users', userId, 'transactions', transactionId));
   await batch.commit();
 }
 

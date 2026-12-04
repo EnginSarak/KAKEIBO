@@ -151,7 +151,7 @@ export function TransactionsPage({ onBack, budgetId = null, onSelectBudget }) {
   const localFiltered = useMemo(() => {
     let txs = [...ctxTransactions];
     if (budgetId) txs = txs.filter(tx => tx.budget_id === budgetId);
-    else if (showUntagged) txs = txs.filter(tx => !tx.budget_id);
+    else if (showUntagged) txs = txs.filter(tx => !tx.budget_id && tx.transaction_type !== 'transfer');
     if (debouncedSearch.trim()) txs = txs.filter(tx => (tx.name || '').toLowerCase().includes(debouncedSearch.trim().toLowerCase()));
     if (filterDate) {
       const startOfDay = new Date(filterDate);
@@ -201,6 +201,7 @@ export function TransactionsPage({ onBack, budgetId = null, onSelectBudget }) {
         transaction_type: tx.transactionType || tx.transaction_type || 'expense',
         account_id: tx.accountId || tx.account_id || '',
         budget_id: tx.budgetId !== undefined ? tx.budgetId : (tx.budget_id || null),
+        to_account_id: tx.toAccountId || tx.to_account_id || null,
       }));
 
       setFbTransactions(mapped);
