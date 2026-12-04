@@ -145,6 +145,7 @@ const toFirestoreTransaction = (data) => {
     date: data.date || new Date().toISOString(),
     ...(data.needsReview !== undefined ? { needsReview: Boolean(data.needsReview) } : {}),
     ...(data.isSalary !== undefined ? { isSalary: Boolean(data.isSalary) } : {}),
+    ...(data.bankAccountId ? { bankAccountId: data.bankAccountId } : {}),
   };
 };
 
@@ -588,7 +589,8 @@ export function AppProvider({ children }) {
       await dbDeleteTransaction(user.uid, id, payload);
       applyLedgerDeltas(transactionDeleteDeltas(payload));
       if (tx.source === 'bank' && tx.bankRef) {
-        const owner = bankConnections.find((connection) => connection.accountId === tx.account_id);
+        const bankAccountId = tx.bankAccountId || tx.account_id;
+        const owner = bankConnections.find((connection) => connection.accountId === bankAccountId);
         if (owner) {
           dismissBankRef(user.uid, owner.id, tx.bankRef).catch((error) => {
             console.warn('Could not remember the deleted entry:', error.message);

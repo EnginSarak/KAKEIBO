@@ -42,8 +42,16 @@ export function TransactionModal({ open, onOpenChange, transaction = null, defau
   
   const isEditing = !!transaction;
   const isFromBank = transaction?.source === "bank";
-  // Bank entries stay tied to the account the bank reported them on, and a budget view only books into that budget.
-  const canTransfer = !isFromBank && !lockedBudgetId;
+  // A budget view only books into that budget, so a transfer makes no sense there.
+  const canTransfer = !lockedBudgetId;
+  // A bank entry stays on the account the bank reported it for, or the next sync would import it again.
+  // As a transfer that account is fixed on one side: money that came in arrives on it, anything else leaves it.
+  const bankAccountId = isFromBank ? (transaction.bankAccountId || transaction.account_id) : null;
+  const bankReceives = isFromBank && (
+    transaction.transaction_type === "transfer"
+      ? transaction.to_account_id === bankAccountId
+      : transaction.transaction_type === "income"
+  );
   
   const [type, setType] = useState("expense");
   const [amountValue, setAmountValue] = useState(0);
@@ -82,6 +90,16 @@ export function TransactionModal({ open, onOpenChange, transaction = null, defau
 
   const selectType = (key) => {
     setType(key);
+    if (isFromBank) {
+      const counterpart = [accountId, toAccountId].find((id) => id && id !== bankAccountId) || otherAccountId(bankAccountId);
+      if (key === "transfer") {
+        setAccountId(bankReceives ? counterpart : bankAccountId);
+        setToAccountId(bankReceives ? bankAccountId : counterpart);
+      } else {
+        setAccountId(bankAccountId);
+      }
+      return;
+    }
     if (key === "transfer" && (!toAccountId || toAccountId === accountId)) {
       setToAccountId(otherAccountId(accountId));
     }
@@ -96,6 +114,11 @@ export function TransactionModal({ open, onOpenChange, transaction = null, defau
     if (id === accountId) setAccountId(toAccountId);
     setToAccountId(id);
   };
+
+  const fromLocked = isFromBank && isTransfer && !bankReceives;
+  const toLocked = isFromBank && isTransfer && bankReceives;
+  const fromOptions = toLocked ? accounts.filter((acc) => acc.id !== bankAccountId) : accounts;
+  const toOptions = fromLocked ? accounts.filter((acc) => acc.id !== bankAccountId) : accounts;
 
   const transferReady = !isTransfer || (toAccountId && toAccountId !== accountId);
   const canSave = amountValue > 0 && accountId && transferReady && !isSaving;
@@ -113,6 +136,7 @@ export function TransactionModal({ open, onOpenChange, transaction = null, defau
       budget_id: isTransfer || budgetId === "none" ? null : budgetId,
       account_id: accountId,
       to_account_id: isTransfer ? toAccountId : null,
+      ...(isFromBank ? { bankAccountId } : {}),
       isSalary: type === "income" && isSalary,
       ...(transaction?.needsReview ? { needsReview: false } : {}),
     };
@@ -225,12 +249,12 @@ export function TransactionModal({ open, onOpenChange, transaction = null, defau
             
             <div className="space-y-2">
               <Label>{isTransfer ? t.transferFrom : t.account}</Label>
-              <Select value={accountId} onValueChange={selectFromAccount}>
+              <Select value={accountId} onValueChange={selectFromAccount} disabled={fromLocked}>
                 <SelectTrigger className="h-12" data-testid="transaction-account-select">
                   <SelectValue placeholder={t.account} />
                 </SelectTrigger>
                 <SelectContent>
-                  {accounts.map((acc) => (
+                  {fromOptions.map((acc) => (
                     <SelectItem key={acc.id} value={acc.id}>
                       {acc.name}
                     </SelectItem>
@@ -247,12 +271,12 @@ export function TransactionModal({ open, onOpenChange, transaction = null, defau
                     {t.transferNeedsTwoAccounts}
                   </p>
                 ) : (
-                  <Select value={toAccountId} onValueChange={selectToAccount}>
+                  <Select value={toAccountId} onValueChange={selectToAccount} disabled={toLocked}>
                     <SelectTrigger className="h-12" data-testid="transaction-to-account-select">
                       <SelectValue placeholder={t.account} />
                     </SelectTrigger>
                     <SelectContent>
-                      {accounts.map((acc) => (
+                      {toOptions.map((acc) => (
                         <SelectItem key={acc.id} value={acc.id}>
                           {acc.name}
                         </SelectItem>

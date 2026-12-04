@@ -160,7 +160,9 @@ Moving money from one of your accounts to another, say from the current account 
 
 A transfer does not touch any budget and leaves the total balance as it is, since the money stays yours. In the history it shows both accounts with an arrow between them and the amount without a sign. It does not appear under "Without budget", because there is nothing to assign.
 
-Editing a transfer moves the money back and books it again with the new amount or accounts, and deleting it reverses it on both sides. An existing entry can be switched between expense, income and transfer at any time. Entries that came in through Bank Sync stay tied to the account the bank reported them on and cannot be turned into a transfer.
+Editing a transfer moves the money back and books it again with the new amount or accounts, and deleting it reverses it on both sides. An existing entry can be switched between expense, income and transfer at any time.
+
+This also works for entries that came in through Bank Sync, such as money you sent from your current account to your own savings. The account the bank reported the entry for stays fixed on its side of the transfer, and you only pick the other account. That account keeps following the bank balance, the other one is moved by the amount, and later syncs still recognise the entry, including when the bank books a pending payment.
 
 ---
 
@@ -244,6 +246,8 @@ Data belonging to an account is stored per user and is only readable by that use
 #### Added
 - Transfers between your own accounts. One entry takes the amount off one account and puts
   it on the other, instead of booking an expense and a matching income by hand.
+- Entries from Bank Sync can be turned into a transfer, so a payment to your own account
+  that the bank picked up lands on the right account.
 
 ---
 

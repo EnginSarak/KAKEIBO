@@ -502,8 +502,7 @@ export async function dropLegacyBankConnection(userId) {
   await deleteDoc(legacyConnectionRef(userId));
 }
 
-export async function getTransactionsSince(userId, accountId, isoDate) {
-  const transactionsRef = collection(db, 'users', userId, 'transactions');
+async function getOnAccountSince(transactionsRef, accountId, isoDate) {
   try {
     const snapshot = await getDocs(
       query(transactionsRef, where('accountId', '==', accountId), where('date', '>=', isoDate), orderBy('date', 'asc'))
@@ -518,17 +517,41 @@ export async function getTransactionsSince(userId, accountId, isoDate) {
   }
 }
 
+export async function getTransactionsSince(userId, accountId, isoDate) {
+  const transactionsRef = collection(db, 'users', userId, 'transactions');
+  // A bank entry turned into an incoming transfer is booked from another account,
+  // but still belongs to this one for the sync, so it is looked up by bankAccountId as well.
+  const [onAccount, movedSnapshot] = await Promise.all([
+    getOnAccountSince(transactionsRef, accountId, isoDate),
+    getDocs(query(transactionsRef, where('bankAccountId', '==', accountId))),
+  ]);
+  const known = new Set(onAccount.map(tx => tx.id));
+  const moved = movedSnapshot.docs
+    .map(d => ({ id: d.id, ...d.data() }))
+    .filter(tx => !known.has(tx.id) && (tx.date || '') >= isoDate);
+  return [...onAccount, ...moved].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+}
+
 const budgetEffectOf = (type, amount) => (type === 'expense' ? amount : -amount);
 
 export async function applyBankChanges(userId, { accountId, create, update, remove, balance }) {
   const transactionsRef = collection(db, 'users', userId, 'transactions');
-  const budgetDeltas = new Map();
-  const addBudgetDelta = (budgetId, delta) => {
-    if (!budgetId || !delta) return;
-    const next = (budgetDeltas.get(budgetId) || 0) + delta;
-    if (next === 0) budgetDeltas.delete(budgetId);
-    else budgetDeltas.set(budgetId, next);
+  const addDelta = (map, id, delta) => {
+    if (!id || !delta) return;
+    const next = (map.get(id) || 0) + delta;
+    if (next === 0) map.delete(id);
+    else map.set(id, next);
   };
+  const budgetDeltas = new Map();
+  const addBudgetDelta = (budgetId, delta) => addDelta(budgetDeltas, budgetId, delta);
+  // The synced account follows the bank balance; for a transfer only the other side needs moving.
+  const accountDeltas = new Map();
+  const otherSideOf = (transfer) => (
+    transfer.toAccountId === accountId
+      ? { id: transfer.accountId, sign: -1 }
+      : { id: transfer.toAccountId, sign: 1 }
+  );
+  const isTransfer = (tx) => (tx.transactionType || tx.transaction_type) === 'transfer';
 
   const batch = writeBatch(db);
 
@@ -550,6 +573,18 @@ export async function applyBankChanges(userId, { accountId, create, update, remo
   }
 
   for (const { existing, entry } of update) {
+    if (isTransfer(existing)) {
+      const other = otherSideOf(existing);
+      addDelta(accountDeltas, other.id, other.sign * (entry.amount - (Number(existing.amount) || 0)));
+      batch.update(doc(db, 'users', userId, 'transactions', existing.id), {
+        amount: entry.amount,
+        date: entry.date,
+        bankRef: entry.bankRef,
+        bankStatus: entry.status,
+        updatedAt: serverTimestamp(),
+      });
+      continue;
+    }
     const oldType = existing.transactionType || existing.transaction_type || 'expense';
     const oldAmount = Number(existing.amount) || 0;
     addBudgetDelta(
@@ -567,6 +602,12 @@ export async function applyBankChanges(userId, { accountId, create, update, remo
   }
 
   for (const existing of remove) {
+    if (isTransfer(existing)) {
+      const other = otherSideOf(existing);
+      addDelta(accountDeltas, other.id, -other.sign * (Number(existing.amount) || 0));
+      batch.delete(doc(db, 'users', userId, 'transactions', existing.id));
+      continue;
+    }
     addBudgetDelta(
       existing.budgetId !== undefined ? existing.budgetId : existing.budget_id,
       -budgetEffectOf(existing.transactionType || existing.transaction_type || 'expense', Number(existing.amount) || 0)
@@ -582,6 +623,16 @@ export async function applyBankChanges(userId, { accountId, create, update, remo
   }
 
   await batch.commit();
+
+  for (const [otherAccountId, delta] of accountDeltas) {
+    const otherRef = doc(db, 'users', userId, 'accounts', otherAccountId);
+    const snapshot = await getDoc(otherRef);
+    if (!snapshot.exists()) continue;
+    await updateDoc(otherRef, {
+      balance: (snapshot.data().balance || 0) + delta,
+      updatedAt: serverTimestamp(),
+    });
+  }
 
   for (const [budgetId, delta] of budgetDeltas) {
     const budgetRef = doc(db, 'users', userId, 'budgets', budgetId);

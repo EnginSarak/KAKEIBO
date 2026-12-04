@@ -184,6 +184,14 @@ const daysApart = (a, b) => {
 
 const BOOKING_WINDOW_DAYS = 6;
 
+// The direction the bank sees: a transfer counts as income on the account it arrives on.
+const bankDirection = (tx) => {
+  const type = tx.transactionType || tx.transaction_type;
+  if (type !== 'transfer') return type;
+  const bankAccount = tx.bankAccountId || tx.accountId || tx.account_id;
+  return (tx.toAccountId || tx.to_account_id) === bankAccount ? 'income' : 'expense';
+};
+
 export const selectBankChanges = (entries, existing, fromDay, dismissedRefs) => {
   const dismissed = new Set(dismissedRefs || []);
   const fromBank = (existing || []).filter((tx) => tx.source === 'bank' && tx.bankRef);
@@ -230,7 +238,7 @@ export const selectBankChanges = (entries, existing, fromDay, dismissedRefs) => 
       const index = stillPending.findIndex(
         (tx) =>
           sameAmount(Number(tx.amount) || 0, entry.amount) &&
-          (tx.transactionType || tx.transaction_type) === entry.transaction_type &&
+          bankDirection(tx) === entry.transaction_type &&
           daysApart(dayOf(tx.date), entry.day) <= BOOKING_WINDOW_DAYS
       );
       if (index >= 0) {
