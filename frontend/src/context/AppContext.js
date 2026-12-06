@@ -617,7 +617,7 @@ export function AppProvider({ children }) {
     }
     const bankAccount = (session.accounts || [])[0] || null;
     if (!bankAccount?.id) {
-      const error = new Error('The bank did not share an account');
+      const error = new Error(`The bank did not share an account (${session.diagnostic || 'no details'})`);
       error.step = 'account';
       throw error;
     }

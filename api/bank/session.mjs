@@ -55,11 +55,21 @@ export default async function handler(req, res) {
   try {
     const session = await getSession(sessionId);
     res.setHeader('Set-Cookie', clearedSessionCookie());
+    const accounts = readAccounts(session);
+    // What the bank actually handed over, so an empty session can be told apart from a misread one.
+    const diagnostic = [
+      `status ${session.status || '?'}`,
+      `accounts ${Array.isArray(session.accounts) ? session.accounts.length : '-'}`,
+      `accounts_data ${Array.isArray(session.accounts_data) ? session.accounts_data.length : '-'}`,
+      `valid_until ${session.access?.valid_until || '-'}`,
+    ].join(', ');
+    if (!accounts.length) console.error('bank session without accounts', diagnostic, JSON.stringify(Object.keys(session)));
     return res.status(200).json({
       sessionId,
       bank: session.aspsp?.name || null,
-      accounts: readAccounts(session),
+      accounts,
       validUntil: session.access?.valid_until || null,
+      diagnostic,
     });
   } catch (error) {
     console.error('bank session read failed', error.status, JSON.stringify(error.details || error.message));
