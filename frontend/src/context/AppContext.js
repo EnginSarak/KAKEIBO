@@ -606,11 +606,21 @@ export function AppProvider({ children }) {
     window.location.href = result.url;
   }, []);
 
-  const finishBankConnect = useCallback(async () => {
+  const finishBankConnect = useCallback(async (token) => {
     if (!bankSyncAvailable) return null;
-    const session = await readBankSession();
+    let session;
+    try {
+      session = await readBankSession(token);
+    } catch (error) {
+      error.step = 'session';
+      throw error;
+    }
     const bankAccount = (session.accounts || [])[0] || null;
-    if (!bankAccount?.id) throw new Error('No bank account in session');
+    if (!bankAccount?.id) {
+      const error = new Error('The bank did not share an account');
+      error.step = 'account';
+      throw error;
+    }
 
     let asked = {};
     try {
@@ -620,7 +630,7 @@ export function AppProvider({ children }) {
     }
     window.sessionStorage.removeItem('kakeibo_bank_pending');
 
-    return await dbAddBankConnection(user.uid, {
+    const save = dbAddBankConnection(user.uid, {
       provider: 'enablebanking',
       bankName: session.bank || asked.name || null,
       bankCountry: asked.country || null,
@@ -634,31 +644,51 @@ export function AppProvider({ children }) {
       connectedAt: new Date().toISOString(),
       autoSync: true,
     });
+    try {
+      return await save;
+    } catch (error) {
+      error.step = 'save';
+      throw error;
+    }
   }, [bankSyncAvailable, user]);
 
   // The bank sends the browser back to /app?bank=<outcome>; a successful return still has to be saved here.
   useEffect(() => {
     if (!bankSyncAvailable || bankReturnHandled.current) return;
-    const status = new URLSearchParams(window.location.search).get('bank');
+    const params = new URLSearchParams(window.location.search);
+    const status = params.get('bank');
     if (!status) return;
+    const token = params.get('bank_session');
 
     bankReturnHandled.current = true;
     window.history.replaceState({}, '', window.location.pathname);
 
-    const notify = async (kind, message) => {
+    const notify = async (kind, message, description) => {
       const { toast } = await import('sonner');
-      toast[kind](message);
+      toast[kind](message, description ? { description, duration: 15000 } : undefined);
     };
 
     if (status !== 'connected') {
-      notify('error', status === 'denied' ? t.bankSyncErrorDenied : t.bankSyncErrorGeneric);
+      notify('error', status === 'denied' ? t.bankSyncErrorDenied : t.bankSyncErrorGeneric, `callback: ${status}`);
       return;
     }
 
     setBankConnecting(true);
-    finishBankConnect()
+    finishBankConnect(token)
       .then(() => notify('success', t.bankSyncConnectedNow))
-      .catch(() => notify('error', t.bankSyncErrorSession))
+      .catch((error) => {
+        // Only the owner ever gets here, so the exact step and reason are shown.
+        const reason = [error.step, error.status, error.payload?.upstream || error.payload?.error || error.message]
+          .filter(Boolean)
+          .join(' · ');
+        const message = error.step === 'account'
+          ? t.bankSyncErrorNoAccount
+          : error.step === 'save'
+            ? t.bankSyncErrorSave
+            : t.bankSyncErrorSession;
+        console.error('Bank connect failed:', reason, error);
+        notify('error', message, reason.slice(0, 240));
+      })
       .finally(() => setBankConnecting(false));
   }, [bankSyncAvailable, finishBankConnect, t]);
 

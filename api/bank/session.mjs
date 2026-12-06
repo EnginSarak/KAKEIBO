@@ -1,6 +1,6 @@
 import { requireOwner } from '../_lib/auth.mjs';
 import { getSession } from '../_lib/enablebanking.mjs';
-import { clearedSessionCookie, readSessionCookie } from '../_lib/state.mjs';
+import { clearedSessionCookie, readSessionCookie, unpackSessionToken } from '../_lib/state.mjs';
 
 const readAccount = (entry) => {
   if (typeof entry === 'string') return { id: entry, iban: null, name: null, currency: null };
@@ -31,17 +31,25 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
+  let owner;
   try {
-    await requireOwner(req);
+    owner = await requireOwner(req);
   } catch (error) {
     return res.status(error.status || 401).json({ error: error.message });
   }
 
+  const token = new URL(req.url || '/', 'https://example.invalid').searchParams.get('token');
   let sessionId;
   try {
-    sessionId = readSessionCookie(req);
-  } catch {
-    return res.status(404).json({ error: 'No pending bank session' });
+    if (token) {
+      const claims = unpackSessionToken(token);
+      if (claims.uid !== owner.sub) return res.status(403).json({ error: 'Bank session belongs to someone else' });
+      sessionId = claims.sessionId;
+    } else {
+      sessionId = readSessionCookie(req);
+    }
+  } catch (error) {
+    return res.status(404).json({ error: 'No pending bank session', upstream: error.message });
   }
 
   try {
@@ -54,6 +62,7 @@ export default async function handler(req, res) {
       validUntil: session.access?.valid_until || null,
     });
   } catch (error) {
+    console.error('bank session read failed', error.status, JSON.stringify(error.details || error.message));
     return res.status(502).json({
       error: 'Session could not be read',
       upstream: error.details?.message || error.message,

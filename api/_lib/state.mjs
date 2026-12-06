@@ -49,6 +49,10 @@ const unpack = (value, purpose) => {
 export const packState = (uid) => pack({ uid }, 'state', STATE_TTL_SECONDS);
 export const unpackState = (value) => unpack(value, 'state');
 
+// Handed back in the return address, so it works whichever browser window the phone opens it in.
+export const packSessionToken = (sessionId, uid) => pack({ sessionId, uid }, 'session', SESSION_TTL_SECONDS);
+export const unpackSessionToken = (value) => unpack(value, 'session');
+
 export const sessionCookie = (sessionId) => {
   const value = pack({ sessionId }, 'session', SESSION_TTL_SECONDS);
   return `${SESSION_COOKIE}=${value}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_TTL_SECONDS}`;

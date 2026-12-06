@@ -1,6 +1,6 @@
 {
   "name": "kakeibo",
-  "version": "1.3.2",
+  "version": "1.3.3",
   "private": true,
   "dependencies": {
     "@fontsource/inter": "^5",

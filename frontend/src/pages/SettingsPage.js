@@ -96,6 +96,12 @@ export function SettingsPage({ onBack, onExitDemo }) {
     ).format(parsed);
   };
 
+  // Only the owner sees bank sync, so the bank's own reason is shown beneath the message.
+  const bankErrorReason = (error) => {
+    const reason = [error?.status, error?.payload?.upstream || error?.payload?.error].filter(Boolean).join(" · ");
+    return reason ? { description: reason.slice(0, 240), duration: 15000 } : undefined;
+  };
+
   const bankErrorText = (error) => {
     if (error?.status === 404) return t.bankSyncErrorSession;
     if (error?.status === 429) return t.bankSyncErrorRateLimit;
@@ -109,7 +115,7 @@ export function SettingsPage({ onBack, onExitDemo }) {
       setBankResults(result.banks || []);
       setBankSearched(true);
     } catch (error) {
-      toast.error(bankErrorText(error));
+      toast.error(bankErrorText(error), bankErrorReason(error));
     } finally {
       setBankSearching(false);
     }
@@ -124,9 +130,7 @@ export function SettingsPage({ onBack, onExitDemo }) {
         psuType: (bank.psuTypes || []).includes("personal") ? "personal" : "business",
       });
     } catch (error) {
-      // Only the owner reaches this, so the bank's own reason is shown to help sort it out.
-      const reason = error?.payload?.upstream;
-      toast.error(bankErrorText(error), reason ? { description: String(reason).slice(0, 200) } : undefined);
+      toast.error(bankErrorText(error), bankErrorReason(error));
       setBankBusy(false);
     }
   };
@@ -146,7 +150,7 @@ export function SettingsPage({ onBack, onExitDemo }) {
         });
       }
     } catch (error) {
-      toast.error(bankErrorText(error));
+      toast.error(bankErrorText(error), bankErrorReason(error));
     }
   };
 

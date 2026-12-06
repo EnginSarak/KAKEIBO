@@ -8,7 +8,7 @@
 
 # KAKEIBO
 
-**Version 1.3.2**
+**Version 1.3.3**
 
 *A personal budgeting app inspired by the Japanese Kakeibo method,<br/>for dividing your money up before you spend it*
 
@@ -18,7 +18,7 @@
 ![Firebase](https://img.shields.io/badge/Firebase-Auth%20%2B%20Firestore-FFCA28?logo=firebase&logoColor=black)
 ![Tailwind](https://img.shields.io/badge/Tailwind-3-06B6D4?logo=tailwindcss&logoColor=white)
 ![Vercel](https://img.shields.io/badge/Deployed%20on-Vercel-000000?logo=vercel&logoColor=white)
-![Version](https://img.shields.io/badge/version-1.3.2-4C8EDA)
+![Version](https://img.shields.io/badge/version-1.3.3-4C8EDA)
 ![Status](https://img.shields.io/badge/status-Active-brightgreen)
 
 **[kakeibo.enginsarak.com](https://kakeibo.enginsarak.com)**
@@ -240,6 +240,18 @@ Data belonging to an account is stored per user and is only readable by that use
 ---
 
 ## Changelog
+
+### 1.3.3 (2026-12-06)
+
+#### Fixed
+- Connecting a bank that hands over to its own app, such as Trade Republic, ended with
+  "The connection has expired". The approval travelled back in a cookie, and the phone
+  opened the return in a different window than the one that started it, so the cookie
+  was missing. The approval now comes back in the return address itself.
+- Bank errors now say which step failed and the reason the bank gave, instead of the
+  same general message for everything.
+
+---
 
 ### 1.3.2 (2026-12-06)
 

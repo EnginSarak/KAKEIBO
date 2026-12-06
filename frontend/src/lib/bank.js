@@ -57,7 +57,8 @@ export const searchBanks = (query, country = 'DE') => {
   return request(`/api/bank/banks?${params.toString()}`);
 };
 
-export const readBankSession = () => request('/api/bank/session');
+export const readBankSession = (token) =>
+  request(`/api/bank/session${token ? `?token=${encodeURIComponent(token)}` : ''}`);
 
 export const fetchBankTransactions = (accountId, dateFrom) => {
   const params = new URLSearchParams({ accountId });

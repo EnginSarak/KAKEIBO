@@ -51,6 +51,7 @@ export default async function handler(req, res) {
       truncated: Boolean(continuationKey),
     });
   } catch (error) {
+    console.error('bank transactions failed', error.status, JSON.stringify(error.details || error.message));
     return res.status(502).json({
       error: 'Transactions could not be fetched',
       upstream: error.details?.message || error.message,
