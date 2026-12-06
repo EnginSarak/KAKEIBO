@@ -124,7 +124,9 @@ export function SettingsPage({ onBack, onExitDemo }) {
         psuType: (bank.psuTypes || []).includes("personal") ? "personal" : "business",
       });
     } catch (error) {
-      toast.error(bankErrorText(error));
+      // Only the owner reaches this, so the bank's own reason is shown to help sort it out.
+      const reason = error?.payload?.upstream;
+      toast.error(bankErrorText(error), reason ? { description: String(reason).slice(0, 200) } : undefined);
       setBankBusy(false);
     }
   };

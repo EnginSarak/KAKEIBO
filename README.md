@@ -8,7 +8,7 @@
 
 # KAKEIBO
 
-**Version 1.3.0**
+**Version 1.3.1**
 
 *A personal budgeting app inspired by the Japanese Kakeibo method,<br/>for dividing your money up before you spend it*
 
@@ -18,7 +18,7 @@
 ![Firebase](https://img.shields.io/badge/Firebase-Auth%20%2B%20Firestore-FFCA28?logo=firebase&logoColor=black)
 ![Tailwind](https://img.shields.io/badge/Tailwind-3-06B6D4?logo=tailwindcss&logoColor=white)
 ![Vercel](https://img.shields.io/badge/Deployed%20on-Vercel-000000?logo=vercel&logoColor=white)
-![Version](https://img.shields.io/badge/version-1.3.0-4C8EDA)
+![Version](https://img.shields.io/badge/version-1.3.1-4C8EDA)
 ![Status](https://img.shields.io/badge/status-Active-brightgreen)
 
 **[kakeibo.enginsarak.com](https://kakeibo.enginsarak.com)**
@@ -240,6 +240,16 @@ Data belonging to an account is stored per user and is only readable by that use
 ---
 
 ## Changelog
+
+### 1.3.1 (2026-12-06)
+
+#### Fixed
+- Connecting a second bank such as Trade Republic failed straight away. The app asked
+  every bank for 179 days of access and the sign-in method set up for the first bank,
+  which a bank with shorter limits refuses. Each bank is now asked within its own limits,
+  and a failed connection shows the reason the bank gave.
+
+---
 
 ### 1.3.0 (2026-12-04)
 
