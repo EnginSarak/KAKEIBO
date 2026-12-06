@@ -636,6 +636,32 @@ export function AppProvider({ children }) {
     });
   }, [bankSyncAvailable, user]);
 
+  // The bank sends the browser back to /app?bank=<outcome>; a successful return still has to be saved here.
+  useEffect(() => {
+    if (!bankSyncAvailable || bankReturnHandled.current) return;
+    const status = new URLSearchParams(window.location.search).get('bank');
+    if (!status) return;
+
+    bankReturnHandled.current = true;
+    window.history.replaceState({}, '', window.location.pathname);
+
+    const notify = async (kind, message) => {
+      const { toast } = await import('sonner');
+      toast[kind](message);
+    };
+
+    if (status !== 'connected') {
+      notify('error', status === 'denied' ? t.bankSyncErrorDenied : t.bankSyncErrorGeneric);
+      return;
+    }
+
+    setBankConnecting(true);
+    finishBankConnect()
+      .then(() => notify('success', t.bankSyncConnectedNow))
+      .catch(() => notify('error', t.bankSyncErrorSession))
+      .finally(() => setBankConnecting(false));
+  }, [bankSyncAvailable, finishBankConnect, t]);
+
   const updateBankConnection = useCallback(async (connectionId, data) => {
     if (!bankSyncAvailable) return;
     await dbSaveBankConnection(user.uid, connectionId, data);
