@@ -1,4 +1,4 @@
-import { requireOwner } from '../_lib/auth.mjs';
+import { requireOwner } from './_lib/auth.mjs';
 import {
   ACCESS_TTL_SECONDS,
   CODE_TTL_SECONDS,
@@ -18,17 +18,19 @@ import {
   safeEqual,
   seal,
   unseal,
-} from '../_lib/ai-access.mjs';
+} from './_lib/ai-access.mjs';
 
 // One function for every OAuth step, so the deployment stays inside the plan's function limit.
-// /.well-known/oauth-* are rewritten here in vercel.json.
+// Called as /api/oauth?action=<step>; /.well-known/oauth-* and /api/oauth/<step> are rewritten here in vercel.json.
 
 const AUTH_METHODS = ['none', 'client_secret_post', 'client_secret_basic'];
 
 const actionOf = (req) => {
   const fromQuery = req.query?.action;
   if (typeof fromQuery === 'string' && fromQuery) return fromQuery;
-  const path = new URL(req.url || '/', 'https://example.invalid').pathname;
+  const url = new URL(req.url || '/', 'https://example.invalid');
+  if (url.searchParams.get('action')) return url.searchParams.get('action');
+  const path = url.pathname;
   if (path.includes('oauth-protected-resource')) return 'protected-resource';
   if (path.includes('oauth-authorization-server')) return 'authorization-server';
   return path.split('/').filter(Boolean).pop() || '';

@@ -32,12 +32,12 @@ const readJson = async (response) => {
 };
 
 export const describeClient = async (clientId, redirectUri) => {
-  const params = new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri });
-  return readJson(await fetch(`/api/oauth/describe?${params.toString()}`, { cache: 'no-store' }));
+  const params = new URLSearchParams({ action: 'describe', client_id: clientId, redirect_uri: redirectUri });
+  return readJson(await fetch(`/api/oauth?${params.toString()}`, { cache: 'no-store' }));
 };
 
 export const approveClient = async (idToken, body) =>
-  readJson(await fetch('/api/oauth/approve', {
+  readJson(await fetch('/api/oauth?action=approve', {
     method: 'POST',
     cache: 'no-store',
     headers: { Authorization: `Bearer ${idToken}`, 'Content-Type': 'application/json' },

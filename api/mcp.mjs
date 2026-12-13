@@ -110,7 +110,8 @@ export default async function handler(req, res) {
     }
   } catch (error) {
     if (error.status === 401) {
-      const challenge = [`Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource"`];
+      // Points straight at the function, so discovery does not depend on the /.well-known rewrite.
+      const challenge = [`Bearer resource_metadata="${origin}/api/oauth?action=protected-resource"`];
       if (error.oauthError) challenge.push(`error="${error.oauthError}"`);
       res.setHeader('WWW-Authenticate', challenge.join(', '));
       return res.status(401).json({ error: error.message });
