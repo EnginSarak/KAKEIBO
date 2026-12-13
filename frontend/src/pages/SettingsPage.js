@@ -45,6 +45,7 @@ import {
 } from "../components/ui/dialog";
 import { cn } from "../lib/utils";
 import { useApp } from "../context/AppContext";
+import { AiAccessSection } from "../components/AiAccessSection";
 import { changePassword, changeEmail, deleteUserAccount } from "../lib/auth";
 import { languageNames } from "../lib/i18n";
 import { maskIban, searchBanks } from "../lib/bank";
@@ -662,6 +663,8 @@ export function SettingsPage({ onBack, onExitDemo }) {
               </div>
             </section>
           )}
+
+          {bankSyncAvailable && <AiAccessSection />}
 
           <section className="space-y-4">
             <h2 className="text-sm font-medium text-muted-foreground uppercase tracking-wider">

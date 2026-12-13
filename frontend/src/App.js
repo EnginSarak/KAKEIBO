@@ -13,9 +13,10 @@ import { AuthActionPage } from './pages/AuthActionPage';
 import ContactPage from './pages/ContactPage';
 import { ImprintPage, PrivacyPage, TermsPage, CookieStatementPage } from './pages/LegalPages';
 import DesktopNotice from './pages/DesktopNotice';
+import OAuthConsentPage from './pages/OAuthConsentPage';
 
 const SETTINGS_KEY = 'kakeibo_settings';
-const NOINDEX_PATHS = ['/imprint', '/privacy'];
+const NOINDEX_PATHS = ['/imprint', '/privacy', '/oauth/authorize'];
 
 function useIsDesktop() {
   const query = '(hover: hover) and (pointer: fine)';
@@ -162,6 +163,8 @@ function AppRouter() {
   }
 
   const path = location.pathname;
+  // Works on any screen: connectors are usually set up on a computer.
+  if (path === '/oauth/authorize') return <OAuthConsentPage navigate={navigate} />;
   if (path === '/imprint') return <ImprintPage onBack={() => navigate('/')} language={language} />;
   if (path === '/privacy') return <PrivacyPage onBack={() => navigate('/')} language={language} />;
   if (path === '/terms') return <TermsPage onBack={() => navigate('/')} language={language} />;

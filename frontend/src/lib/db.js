@@ -493,6 +493,25 @@ export async function dismissBankRef(userId, connectionId, bankRef) {
   );
 }
 
+// Grants for read-only AI access (connectors and access keys). The server only ever reads the owner's document.
+const aiAccessRef = (userId) => doc(db, 'users', userId, 'settings', 'aiAccess');
+
+export function subscribeToAiAccess(userId, callback) {
+  return onSnapshot(
+    aiAccessRef(userId),
+    (snapshot) => callback((snapshot.exists() && snapshot.data().grants) || {}),
+    () => callback({})
+  );
+}
+
+export async function saveAiGrant(userId, grantId, grant) {
+  await setDoc(aiAccessRef(userId), { grants: { [grantId]: grant }, updatedAt: serverTimestamp() }, { merge: true });
+}
+
+export async function removeAiGrant(userId, grantId) {
+  await updateDoc(aiAccessRef(userId), { [`grants.${grantId}`]: deleteField(), updatedAt: serverTimestamp() });
+}
+
 export async function readLegacyBankConnection(userId) {
   const snapshot = await getDoc(legacyConnectionRef(userId));
   return snapshot.exists() ? snapshot.data() : null;
