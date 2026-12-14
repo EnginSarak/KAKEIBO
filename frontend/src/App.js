@@ -18,14 +18,27 @@ import OAuthConsentPage from './pages/OAuthConsentPage';
 const SETTINGS_KEY = 'kakeibo_settings';
 const NOINDEX_PATHS = ['/imprint', '/privacy', '/oauth/authorize'];
 
+const DESKTOP_PASS_KEY = 'kakeibo_desktop_pass';
+
+function hasDesktopPass() {
+  try {
+    if (new URLSearchParams(window.location.search).get('desktop') === '1') {
+      sessionStorage.setItem(DESKTOP_PASS_KEY, '1');
+    }
+    return sessionStorage.getItem(DESKTOP_PASS_KEY) === '1';
+  } catch (e) {
+    return false;
+  }
+}
+
 function useIsDesktop() {
   const query = '(hover: hover) and (pointer: fine)';
   const [isDesktop, setIsDesktop] = useState(
-    () => typeof window !== 'undefined' && window.matchMedia(query).matches
+    () => typeof window !== 'undefined' && !hasDesktopPass() && window.matchMedia(query).matches
   );
   useEffect(() => {
     const mq = window.matchMedia(query);
-    const onChange = (e) => setIsDesktop(e.matches);
+    const onChange = (e) => setIsDesktop(!hasDesktopPass() && e.matches);
     if (mq.addEventListener) mq.addEventListener('change', onChange);
     else mq.addListener(onChange);
     return () => {
