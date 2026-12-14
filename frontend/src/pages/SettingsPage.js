@@ -563,6 +563,7 @@ export function SettingsPage({ onBack, onExitDemo }) {
                     <div className="min-w-0">
                       <p className="font-medium text-foreground">{t.bankSyncAuto}</p>
                       <p className="text-sm text-muted-foreground">{t.bankSyncAutoHint}</p>
+                      <p className="text-xs text-muted-foreground mt-1">{t.bankSyncScheduledHint}</p>
                     </div>
                     <Switch
                       checked={connection.autoSync !== false}

@@ -7,6 +7,17 @@
       "CI": "false"
     }
   },
+  "functions": {
+    "api/bank/sync.mjs": {
+      "maxDuration": 60
+    }
+  },
+  "crons": [
+    {
+      "path": "/api/bank/sync",
+      "schedule": "0 4 * * *"
+    }
+  ],
   "headers": [
     {
       "source": "/oauth/authorize",

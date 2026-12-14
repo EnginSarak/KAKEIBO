@@ -250,6 +250,38 @@ export const runQuery = async (parentPath, structuredQuery) => {
   return (Array.isArray(rows) ? rows : []).filter((row) => row && row.document).map((row) => fromDocument(row.document));
 };
 
+// Writes, used by the server-side bank sync. Each write is a Firestore REST Write object.
+export const documentName = (path) =>
+  `projects/${firestoreProject()}/databases/(default)/documents/${path}`;
+
+const encodeValue = (value) => {
+  if (value === null || value === undefined) return { nullValue: null };
+  if (typeof value === 'boolean') return { booleanValue: value };
+  if (typeof value === 'number') return Number.isInteger(value) ? { integerValue: String(value) } : { doubleValue: value };
+  if (typeof value === 'string') return { stringValue: value };
+  if (Array.isArray(value)) return { arrayValue: { values: value.map(encodeValue) } };
+  return { mapValue: { fields: encodeFields(value) } };
+};
+
+export const encodeFields = (data) =>
+  Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined).map(([key, value]) => [key, encodeValue(value)]));
+
+export const newDocumentId = () => {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  return Array.from(crypto.randomBytes(20), (byte) => alphabet[byte % alphabet.length]).join('');
+};
+
+const MAX_WRITES_PER_COMMIT = 400;
+
+export const commitWrites = async (writes) => {
+  for (let start = 0; start < writes.length; start += MAX_WRITES_PER_COMMIT) {
+    await firestoreFetch(`${documentsBase()}:commit`, {
+      method: 'POST',
+      body: JSON.stringify({ writes: writes.slice(start, start + MAX_WRITES_PER_COMMIT) }),
+    });
+  }
+};
+
 export const loadGrants = async (uid) => {
   const document = await getDocument(`users/${uid}/settings/aiAccess`);
   const grants = document && document.grants;

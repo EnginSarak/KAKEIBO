@@ -29,26 +29,19 @@ import {
   removeBankConnection as dbRemoveBankConnection,
   readLegacyBankConnection,
   dropLegacyBankConnection,
-  getTransactionsSince,
   dismissBankRef,
-  applyBankChanges,
 } from '../lib/db';
 import {
   AUTO_SYNC_INTERVAL_MS,
-  dayOf,
-  fetchBankTransactions,
   isBankSyncUser,
-  pickBalance,
   readBankSession,
-  selectBankChanges,
-  shiftDay,
   startBankConnect,
+  syncBankConnection,
 } from '../lib/bank';
 import { generateId } from '../lib/utils';
 import { isFirebaseConfigured } from '../lib/firebase';
 
 const DEMO_TRANSACTION_LIMIT = 10;
-const BANK_LOOKBACK_DAYS = 90;
 const BANK_STARTUP_FLOOR_MS = AUTO_SYNC_INTERVAL_MS;
 const BANK_RATE_LIMIT_PAUSE_MS = 6 * 60 * 60 * 1000;
 const BANK_AUTO_SYNC_CHECK_MS = 15 * 60 * 1000;
@@ -702,75 +695,11 @@ export function AppProvider({ children }) {
     await dbRemoveBankConnection(user.uid, connectionId);
   }, [bankSyncAvailable, user]);
 
+  // The server does the work, so the fetch button, syncing on open and the daily schedule all behave alike.
   const syncConnection = useCallback(async (connection) => {
     if (!connection?.bankAccountUid || !connection?.accountId) return null;
-
-    try {
-      const lookbackFrom = shiftDay(dayOf(new Date().toISOString()), -BANK_LOOKBACK_DAYS);
-      const fetchFrom =
-        connection.importFrom && connection.importFrom < lookbackFrom
-          ? connection.importFrom
-          : lookbackFrom;
-      const existing = await getTransactionsSince(
-        user.uid,
-        connection.accountId,
-        `${fetchFrom}T00:00:00.000Z`
-      );
-
-      const newestDay = (list) => list.map((tx) => dayOf(tx.date)).filter(Boolean).sort().pop();
-      const fromDay =
-        connection.importFrom ||
-        newestDay(existing.filter((tx) => tx.source === 'bank')) ||
-        newestDay(existing) ||
-        fetchFrom;
-
-      const payload = await fetchBankTransactions(connection.bankAccountUid, fetchFrom);
-
-      const { create, update, remove, skipped, unreadable } = selectBankChanges(
-        payload.transactions,
-        existing,
-        fromDay,
-        connection.dismissedRefs
-      );
-      const balance = pickBalance(payload.balances);
-
-      let applied = null;
-      if (create.length || update.length || remove.length || balance !== null) {
-        applied = await applyBankChanges(user.uid, {
-          accountId: connection.accountId,
-          create,
-          update,
-          remove,
-          balance,
-        });
-      }
-
-      await dbSaveBankConnection(user.uid, connection.id, {
-        lastSyncAt: new Date().toISOString(),
-        lastSyncCount: create.length,
-        lastSyncTruncated: Boolean(payload.truncated),
-        lastSyncUnreadable: unreadable,
-        lastSyncAccountId: connection.accountId,
-        rateLimitedAt: null,
-        ...(connection.importFrom ? {} : { importFrom: fromDay }),
-      });
-
-      return {
-        imported: create.length,
-        booked: update.length,
-        removed: remove.length,
-        skipped,
-        truncated: Boolean(payload.truncated),
-        unreadable,
-        balance: applied ? applied.balance : null,
-      };
-    } catch (error) {
-      if (error.status === 429) {
-        await dbSaveBankConnection(user.uid, connection.id, { rateLimitedAt: new Date().toISOString() });
-      }
-      throw error;
-    }
-  }, [user]);
+    return syncBankConnection(connection.id);
+  }, []);
 
   const syncBank = useCallback(async (connectionId) => {
     if (!bankSyncAvailable) return null;
