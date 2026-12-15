@@ -21,6 +21,7 @@ import {
   transactionUpdateDeltas,
   transactionCreateDeltas,
   transactionDeleteDeltas,
+  withoutAccounts,
   redistributeRemainder as dbRedistributeRemainder,
   persistBudgetReset as dbPersistBudgetReset,
   subscribeToBankConnections,
@@ -557,6 +558,13 @@ export function AppProvider({ children }) {
       return created;
     }
   }, [isDemo, user, transactions, settings.language, applyLedgerDeltas]);
+  // A bank entry on a synced account never moves that account's balance: the bank's own figure stands.
+  const bankHeldAccounts = useCallback((tx) => (
+    tx && tx.source === 'bank'
+      ? new Set(bankConnections.map((connection) => connection.accountId).filter(Boolean))
+      : null
+  ), [bankConnections]);
+
   const updateTransaction = useCallback(async (id, data, oldTxOverride = null) => {
     const oldTx = oldTxOverride || transactions.find((tx) => tx.id === id);
     if (!oldTx) { console.warn('updateTransaction: tx not found', id); return; }
@@ -567,10 +575,11 @@ export function AppProvider({ children }) {
     } else {
       const oldFirestore = toFirestoreTransaction(oldTx);
       const newFirestore = toFirestoreTransaction({ ...oldTx, ...data });
-      await dbUpdateTransaction(user.uid, id, oldFirestore, newFirestore);
-      applyLedgerDeltas(transactionUpdateDeltas(oldFirestore, newFirestore));
+      const keep = bankHeldAccounts(oldTx);
+      await dbUpdateTransaction(user.uid, id, oldFirestore, newFirestore, keep);
+      applyLedgerDeltas(withoutAccounts(transactionUpdateDeltas(oldFirestore, newFirestore), keep));
     }
-  }, [isDemo, user, transactions, applyLedgerDeltas]);
+  }, [isDemo, user, transactions, applyLedgerDeltas, bankHeldAccounts]);
   const deleteTransaction = useCallback(async (id, txOverride = null) => {
     const tx = txOverride || transactions.find((t) => t.id === id);
     if (!tx) { console.warn('deleteTransaction: tx not found', id); return; }
@@ -579,8 +588,9 @@ export function AppProvider({ children }) {
       setTransactions((prev) => prev.filter((t) => t.id !== id));
     } else {
       const payload = toFirestoreTransaction(tx);
-      await dbDeleteTransaction(user.uid, id, payload);
-      applyLedgerDeltas(transactionDeleteDeltas(payload));
+      const keep = bankHeldAccounts(tx);
+      await dbDeleteTransaction(user.uid, id, payload, keep);
+      applyLedgerDeltas(withoutAccounts(transactionDeleteDeltas(payload), keep));
       if (tx.source === 'bank' && tx.bankRef) {
         const bankAccountId = tx.bankAccountId || tx.account_id;
         const owner = bankConnections.find((connection) => connection.accountId === bankAccountId);
@@ -591,7 +601,7 @@ export function AppProvider({ children }) {
         }
       }
     }
-  }, [isDemo, user, transactions, applyLedgerDeltas, bankConnections]);
+  }, [isDemo, user, transactions, applyLedgerDeltas, bankConnections, bankHeldAccounts]);
   const connectBank = useCallback(async (bank) => {
     const result = await startBankConnect(bank);
     if (!result?.url) throw new Error('No authorisation url');

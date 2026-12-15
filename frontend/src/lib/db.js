@@ -304,9 +304,15 @@ async function stageLedgerDeltas(batch, userId, { accounts, budgets }) {
   });
 }
 
-export async function updateTransaction(userId, transactionId, oldData, newData) {
+// Accounts whose balance comes from the bank keep it when a bank entry on them is edited or deleted.
+export const withoutAccounts = (deltas, accountIds) => {
+  if (!accountIds || !accountIds.size) return deltas;
+  return { ...deltas, accounts: new Map([...deltas.accounts].filter(([id]) => !accountIds.has(id))) };
+};
+
+export async function updateTransaction(userId, transactionId, oldData, newData, keepAccounts = null) {
   const batch = writeBatch(db);
-  await stageLedgerDeltas(batch, userId, transactionUpdateDeltas(oldData, newData));
+  await stageLedgerDeltas(batch, userId, withoutAccounts(transactionUpdateDeltas(oldData, newData), keepAccounts));
 
   const changes = { ...newData, updatedAt: serverTimestamp() };
   const wasTransfer = oldData.transactionType === 'transfer';
@@ -317,9 +323,9 @@ export async function updateTransaction(userId, transactionId, oldData, newData)
   await batch.commit();
 }
 
-export async function deleteTransaction(userId, transactionId, transaction) {
+export async function deleteTransaction(userId, transactionId, transaction, keepAccounts = null) {
   const batch = writeBatch(db);
-  await stageLedgerDeltas(batch, userId, transactionDeleteDeltas(transaction));
+  await stageLedgerDeltas(batch, userId, withoutAccounts(transactionDeleteDeltas(transaction), keepAccounts));
   batch.delete(doc(db, 'users', userId, 'transactions', transactionId));
   await batch.commit();
 }
