@@ -1,5 +1,6 @@
 import { authorizeBearer, publicOrigin } from './_lib/ai-access.mjs';
 import { SERVER_INSTRUCTIONS, TOOLS, callTool } from './_lib/finance.mjs';
+import { WRITE_TOOLS, callWriteTool } from './_lib/finance-write.mjs';
 
 // MCP server (Streamable HTTP, stateless, plain JSON replies) with read-only tools for the owner's budget.
 // Every request needs a bearer token: an OAuth access token or a personal access key.
@@ -25,10 +26,14 @@ const parseBody = (body) => {
 
 const runTool = async (params, access) => {
   const name = params && params.name;
-  if (!TOOLS.some((tool) => tool.name === name)) throw protocolError(-32602, `Unknown tool: ${name}`);
+  const isWrite = WRITE_TOOLS.some((tool) => tool.name === name);
+  if (!isWrite && !TOOLS.some((tool) => tool.name === name)) throw protocolError(-32602, `Unknown tool: ${name}`);
   const args = params.arguments && typeof params.arguments === 'object' ? params.arguments : {};
+  if (isWrite && !access.write) {
+    return { content: [{ type: 'text', text: 'This access may only read. The owner can allow changes in Settings → AI access.' }], isError: true };
+  }
   try {
-    const data = await callTool(name, args, access.uid);
+    const data = isWrite ? await callWriteTool(name, args, access.uid) : await callTool(name, args, access.uid);
     return { content: [{ type: 'text', text: JSON.stringify(data) }] };
   } catch (error) {
     if (error.userFacing) return { content: [{ type: 'text', text: error.message }], isError: true };
@@ -49,7 +54,7 @@ const dispatch = async (method, params, access) => {
     case 'ping':
       return {};
     case 'tools/list':
-      return { tools: TOOLS };
+      return { tools: access.write ? [...TOOLS, ...WRITE_TOOLS] : TOOLS };
     case 'tools/call':
       return runTool(params, access);
     case 'resources/list':

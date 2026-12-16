@@ -141,7 +141,8 @@ const typeOf = (tx) => (TYPES.includes(tx.transactionType) ? tx.transactionType 
 const describeTransaction = (tx, basics, full = false) => {
   const type = typeOf(tx);
   return clean({
-    ...(full ? { id: tx.id, date: tx.date } : {}),
+    id: tx.id,
+    ...(full ? { date: tx.date } : {}),
     day: localDay(tx.date),
     type,
     amount: round(tx.amount),

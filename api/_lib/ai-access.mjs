@@ -322,10 +322,10 @@ export const authorizeBearer = async (req) => {
     if (!grant || grant.kind !== 'key' || typeof grant.tokenHash !== 'string' || !safeEqual(hash, grant.tokenHash)) {
       throw unauthorized('Unknown or revoked key');
     }
-    return { uid, grantId: key[1], name: grant.name || 'key', kind: 'key' };
+    return { uid, grantId: key[1], name: grant.name || 'key', kind: 'key', write: grant.write === true };
   }
 
   const grant = grants[claims.g];
   if (!grant || grant.kind !== 'oauth') throw unauthorized('Access was revoked');
-  return { uid, grantId: claims.g, name: grant.name || 'connector', kind: 'oauth', audience: claims.aud || null };
+  return { uid, grantId: claims.g, name: grant.name || 'connector', kind: 'oauth', audience: claims.aud || null, write: grant.write === true };
 };

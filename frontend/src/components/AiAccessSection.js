@@ -5,6 +5,7 @@ import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { Separator } from "./ui/separator";
+import { Switch } from "./ui/switch";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -78,6 +79,14 @@ export function AiAccessSection() {
       toast.error(t.errorOccurred, { description: error?.message });
     } finally {
       setCreating(false);
+    }
+  };
+
+  const toggleWrite = async (grant, allowed) => {
+    try {
+      await saveAiGrant(user.uid, grant.id, { write: allowed });
+    } catch (error) {
+      toast.error(t.errorOccurred, { description: error?.message });
     }
   };
 
@@ -206,6 +215,15 @@ export function AiAccessSection() {
                     .join(" · ")}
                 </p>
               </div>
+              <label className="flex flex-col items-center gap-1 flex-shrink-0 text-[10px] text-muted-foreground">
+                <Switch
+                  checked={grant.write === true}
+                  onCheckedChange={(allowed) => toggleWrite(grant, allowed)}
+                  aria-label={t.aiAllowWrite}
+                  data-testid={`ai-write-${grant.id}`}
+                />
+                {t.aiAllowWrite}
+              </label>
               <Button
                 variant="ghost"
                 size="sm"
